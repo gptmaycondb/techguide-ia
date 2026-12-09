@@ -1,9 +1,10 @@
 import * as FileSystem from 'expo-file-system';
 import { BRAND_GROUPS } from './data';
+import { verifyDownloadedManual } from './manualDownload';
 
+// Baixado = PDF válido (começa com %PDF e tem %%EOF no fim). Inválido é apagado.
 export async function getManualDownloadStatus(manual) {
-  const info = await FileSystem.getInfoAsync(FileSystem.documentDirectory + manual.localName);
-  return info.exists && (info.size || 0) > 10000;
+  return verifyDownloadedManual(manual, { fs: FileSystem });
 }
 
 export async function getModelOfflineStatus(modelId) {
