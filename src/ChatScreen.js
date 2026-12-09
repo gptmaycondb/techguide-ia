@@ -4,8 +4,9 @@ import {
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
   Linking, KeyboardAvoidingView, Platform, Alert, AppState,
 } from 'react-native';
-import { searchManual, searchErrorCode, searchErrorCodeEntries, hasRelevantContent, computeFoundInManual, MANUAL_INDEX_MAP } from './search';
+import { searchManual, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
+import { assembleChatContext } from './chatPrompt';
 import {
   loadModel, loadEmbeddings, unloadEmbeddings,
   isModelReady, semanticSearchManual,
@@ -161,43 +162,25 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     // Limit history to last 6 messages (3 exchanges) to avoid growing token cost
     const history = buildChatHistory(newMsgs);
 
-    // Trechos de código de erro carregam o procedimento completo do manual
-    // (defeito + causas + solução), até 2400 chars. Trechos de manual (busca textual)
-    // ficam em 1200 chars — contexto de apoio, não a resposta principal.
-    const capErr = c => c.length > 2400 ? c.substring(0, 2400) + '…' : c;
-    const capMan = c => c.length > 2400 ? c.substring(0, 2400) + '…' : c;
-    // searchErrorCode recebe todas as keys do modelo para cobrir cpmd + service + guia.
-    // Isolamento cross-model preservado: filtro por keys do modelo, não por key única.
-    const errorChunks = searchErrorCode(q, searchKeys)
-      .slice(0, 4).map(capErr);
     const errorEntries = searchErrorCodeEntries(q, searchKeys);
     // Busca semântica on-device quando modelo está pronto; fallback keyword se ainda não carregou
     const rawManualChunks = isModelReady()
       ? await semanticSearchManual(q, searchKeys, 5)
       : searchKeys.flatMap(k => searchManual(q, k, 3));
-    const manualChunks = rawManualChunks.slice(0, 5).map(capMan);
-    const seen = new Set();
-    const chunks = [...errorChunks, ...manualChunks].filter(c => {
-      const key = c.slice(0, 80);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 8);
-    const hasRC = searchKeys.map(k => hasRelevantContent(q, k));
-    const foundInManual = computeFoundInManual(errorChunks, chunks, hasRC);
+    // Fonte única de verdade (src/chatPrompt.js): a mesma decisão gera o selo e o bloco de
+    // contexto do prompt. Código com formato de erro inexistente no índice deste equipamento
+    // vira "não localizado", independente da busca semântica.
+    const { systemPrompt, chunks, foundInManual } = assembleChatContext({
+      query: q,
+      searchKeys,
+      basePrompt: manual.prompts?.[mode] || manual.prompts?.user || '',
+      manualChunks: rawManualChunks,
+      search: { searchErrorCode, errorCodeExists, hasRelevantContent, computeFoundInManual },
+    });
 
     if (errorEntries.length) {
       setMessages(m => [...m, { id: `error-code-${Date.now()}`, role: 'errorCode', entries: errorEntries }]);
     }
-
-    const noChunksMsg = '\n\nNenhum trecho encontrado nos manuais indexados. Informe ao usuario que a informacao nao foi localizada no indice e sugira consultar o manual fisico ou reformular a busca.';
-
-    const contextBlock = chunks.length > 0
-      ? '\n\nTRECHOS DO MANUAL:\n\n' + chunks.map((c, i) => `[${i+1}]\n${c}`).join('\n\n---\n\n')
-      + '\n\nResponda baseando-se nos trechos acima.'
-      : noChunksMsg;
-
-    const systemPrompt = (manual.prompts?.[mode] || manual.prompts?.user || '') + contextBlock;
 
     if (!isOnline) {
       const offlineText = foundInManual

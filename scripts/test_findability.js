@@ -98,6 +98,18 @@ function computeFoundInManual(errorChunks, chunks, hasRC) {
   if (errorChunks.length > 0) return true;
   return chunks.length > 0 && hasRC.some(Boolean);
 }
+
+function errorCodeExists(code, indexKey) {
+  const keySet = new Set(Array.isArray(indexKey) ? indexKey : [indexKey]);
+  const hasForModel = k => (errorCodesData[k] || []).some(e => keySet.has(e.key));
+  if (hasForModel(code)) return true;
+  for (const k of Object.keys(errorCodesData)) {
+    if ((k.length > code.length && k.startsWith(code)) || wildcardMatchHP(k, code)) {
+      if (hasForModel(k)) return true;
+    }
+  }
+  return false;
+}
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── parseSseText copiado VERBATIM de src/sseStream.js ────────────────────────
@@ -259,6 +271,7 @@ console.log('[Sync guard] Verificando sincronização com src/search.js e src/Ch
     ['wildcardMatchHP',      srcSearch],
     ['searchErrorCode',      srcSearch],
     ['computeFoundInManual', srcSearch],
+    ['errorCodeExists',      srcSearch],
     ['parseSseText',         srcSseJs],
     ['createRequestId',      srcChatJs],
     ['buildChatHistory',     srcChatJs],
@@ -987,6 +1000,98 @@ expectContains(
   ['Drum motor startup abnormality'],
   ['59.05.50 Black drum motor error']
 );
+
+// ── chatPrompt — fonte única de verdade selo × prompt (anti-alucinação) ──────
+console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexistente → não localizado');
+{
+  const P = await import('../src/chatPrompt.js');
+  const t = (label, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}`); if (ok) pass++; else fail++; };
+  const BASE = 'PROMPT BASE DO EQUIPAMENTO.';
+  const GROUNDED = 'Responda baseando-se nos trechos acima.';
+  const TANGENTIAL = ['Trecho semântico tangencial sobre fusor', 'Outro trecho tangencial'];
+
+  // Guard: extractErrorCodes usa exatamente os padrões de código de searchErrorCode (src/search.js)
+  const rxOf = src => (src.match(/\.\.\.\(q(?:\.toUpperCase\(\))?\.match\(\/.*?\/g\) \|\| \[\]\)/g) || []);
+  const srcSearch = readFileSync(resolve(ROOT, 'src/search.js'), 'utf8');
+  const srcSearchFn = srcSearch.slice(srcSearch.indexOf('export function searchErrorCode('));
+  const srcPrompt = readFileSync(resolve(ROOT, 'src/chatPrompt.js'), 'utf8');
+  const rxSearch = rxOf(srcSearchFn.slice(0, srcSearchFn.indexOf('const direct')));
+  t('extractErrorCodes usa os mesmos 4 regex de searchErrorCode', rxSearch.length === 4 && JSON.stringify(rxOf(srcPrompt)) === JSON.stringify(rxSearch));
+
+  // Montagem do prompt no ChatScreen passa pelo módulo (sem bloco de contexto inline)
+  t('ChatScreen monta prompt e selo via assembleChatContext (sem bloco inline)',
+    srcChatJs.includes('const { systemPrompt, chunks, foundInManual } = assembleChatContext({') && !srcChatJs.includes('noChunksMsg') && !srcChatJs.includes("'\\n\\nTRECHOS DO MANUAL"));
+
+  // hasRC fixo por caso (search_index não é carregado aqui); demais funções são as cópias verificadas.
+  const run = (q, keys, manualChunks, hasRC) => {
+    const r = P.assembleChatContext({
+      query: q, searchKeys: keys, basePrompt: BASE, manualChunks,
+      search: { searchErrorCode, errorCodeExists, hasRelevantContent: () => hasRC.some(Boolean), computeFoundInManual },
+    });
+    return { g: r.grounding, prompt: r.systemPrompt, chunks: r.chunks };
+  };
+
+  // Caso "Resposta geral" por código inexistente — mesmo com trechos semânticos tangenciais e hasRC=true
+  for (const [q, keys] of [['66.80.99', KEYS.E52645], ['SC999-77', KEYS.imc3000], ['SC999-77', KEYS.mp2555Series]]) {
+    const { g, prompt } = run(q, keys, TANGENTIAL, [true]);
+    t(`${q}: mode=code_not_found e selo "Resposta geral"`, g.mode === 'code_not_found' && g.foundInManual === false);
+    t(`${q}: prompt tem "CÓDIGO NÃO LOCALIZADO" e NÃO tem "${GROUNDED}"`, prompt.includes('CÓDIGO NÃO LOCALIZADO: ' + q) && !prompt.includes(GROUNDED));
+    t(`${q}: nenhum trecho tangencial enviado`, !prompt.includes('TRECHOS DO MANUAL') && !prompt.includes('tangencial'));
+  }
+
+  // Caso "Resposta geral" sem código (hasRC=false) com trechos semânticos → não envia trechos
+  {
+    const { g, prompt } = run('receita de bolo de chocolate', KEYS.E52645, TANGENTIAL, [false, false, false]);
+    t('pergunta fora do manual: mode=not_found e selo "Resposta geral"', g.mode === 'not_found' && !g.foundInManual);
+    t('pergunta fora do manual: "ASSUNTO NÃO LOCALIZADO" sem "baseando-se nos trechos"', prompt.includes('ASSUNTO NÃO LOCALIZADO') && !prompt.includes(GROUNDED) && !prompt.includes('tangencial'));
+  }
+
+  // Caso com trechos reais mantém o comportamento (5 buscas da checklist de release)
+  for (const [q, keys, must] of [
+    ['66.80.03', KEYS.E52645, 'Stapler malfunction'], ['13.B9.A1', KEYS.E52645, 'Paper Stay jam'],
+    ['13.83.F0', KEYS.E62655, '13.83.'], ['SC816-11', KEYS.imc3000, 'SC816'], ['SC544-00', KEYS.imc3000, 'SC544'],
+  ]) {
+    const { g, prompt } = run(q, keys, [], [false]);
+    t(`${q}: mode=manual, selo "● Manual", trechos + "${GROUNDED}"`, g.mode === 'manual' && g.foundInManual && prompt.includes('TRECHOS DO MANUAL') && prompt.includes(GROUNDED) && prompt.toLowerCase().includes(must.toLowerCase()) && !prompt.includes('NÃO LOCALIZADO'));
+  }
+
+  // Colisão SC541-01: MP 2555 usa a própria entrada; SP 3710 não tem o subcódigo → código base SC541 do SP 3710
+  {
+    const mp = run('SC541-01', KEYS.mp2555Series, [], [false]);
+    t('SC541-01 MP 2555: trecho do próprio equipamento (Fusing Thermopile)', mp.g.mode === 'manual' && mp.prompt.includes('Fusing Thermopile (Center) Disconnection'));
+    const sp = run('SC541-01', KEYS.sp3710, [], [false]);
+    t('SC541-01 SP 3710: código base SC541 do SP 3710 (Fusing thermistor), sem texto do MP 2555',
+      sp.g.mode === 'manual' && sp.prompt.includes('Fusing thermistor (TH1) error') && !sp.prompt.includes('Thermopile'));
+    t('SC541-01 SP 3710: prompt avisa que o subcódigo não consta e a informação é do código base', sp.prompt.includes('o código SC541-01 não consta') && sp.prompt.includes('código base SC541'));
+  }
+
+  // Ajuste 2 — fallback base só quando a base é seção real do próprio modelo
+  for (const [q, keys, label] of [
+    ['SC541-99', KEYS.imc3000, 'IM C3000 (base SC541 só existe como grupo derivado)'],
+    ['63.00.99', KEYS.E826, 'E826 (63.00 é prefixo/stub, não seção)'],
+    ['13.B2.ZZ', KEYS.E826, 'E826 (prefixo 13.B2 existe, subcódigo não)'],
+  ]) {
+    const { g, prompt } = run(q, keys, TANGENTIAL, [true]);
+    t(`${q} ${label}: code_not_found, sem trechos, sem fallback`,
+      g.mode === 'code_not_found' && !g.foundInManual && g.baseFallback.length === 0 &&
+      prompt.includes('CÓDIGO NÃO LOCALIZADO: ' + q) && !prompt.includes('TRECHOS DO MANUAL'));
+  }
+  {
+    const sp = run('SC541-01', KEYS.sp3710, [], [false]);
+    t('SC541-01 SP 3710: baseFallback = [SC541] com texto iniciando no próprio código',
+      sp.g.baseFallback.length === 1 && sp.g.baseFallback[0].base === 'SC541' &&
+      sp.g.baseFallback[0].texts.every(x => P.leadingCode(x) === 'SC541'));
+  }
+
+  // Código parcialmente encontrado: um existe, outro não → trechos + aviso para o inexistente
+  {
+    const { g, prompt } = run('66.80.03 e 66.80.99', KEYS.E52645, [], [false]);
+    t('66.80.03 + 66.80.99: manual com aviso de não localizado para 66.80.99', g.mode === 'manual' && prompt.includes('ATENÇÃO: 66.80.99 não consta'));
+  }
+
+  // capChunk mantém o corte de 2400 + "…"
+  t('capChunk corta em 2400 chars com "…"', P.capChunk('x'.repeat(3000)).length === 2401 && P.capChunk('x'.repeat(3000)).endsWith('…'));
+}
 
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
 if (fail > 0) process.exit(1);

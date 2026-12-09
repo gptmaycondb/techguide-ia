@@ -271,7 +271,36 @@ const requireUsage = createUsageLimit({
 });
 
 // ── Instrução de formato universal (todos os providers) ───────────────────────
-const FORMAT_INSTRUCTION = '\n\nEstruture a resposta em markdown com seções (Defeito, Causas, Solução passo a passo, Recuperação, SPs/Peças), tabelas onde couber, e marque explicitamente como \'(Complemento)\' qualquer informação que não esteja nos trechos fornecidos.';
+// Regras de fidelidade: seções só quando os trechos sustentam; Complemento só para
+// conselho geral (nunca números específicos); trecho cortado não é completado de memória.
+const FORMAT_INSTRUCTION = [
+  '',
+  '',
+  'FORMATO E FIDELIDADE AOS TRECHOS:',
+  '- Estruture em markdown usando apenas as seções que os trechos sustentam, entre: Defeito, Causas, Solução passo a passo, Recuperação, SPs/Peças. Omita as seções sem conteúdo nos trechos; não preencha seção com suposições. Use tabelas onde couber.',
+  '- SPs (Service Programs) existem apenas em equipamentos Ricoh. Equipamentos HP não usam SP: se pedirem SP num equipamento HP, diga que não se aplica.',
+  '- Marque explicitamente como (Complemento) qualquer informação que não esteja nos trechos. O Complemento só pode ser conselho geral (ex.: verificar conectores, reiniciar o equipamento).',
+  '- É PROIBIDO dar, mesmo como (Complemento), números específicos que não estejam nos trechos: part numbers, números ou valores de SP, valores elétricos ou de ajuste (tensão, resistência, corrente, temperatura) e códigos de erro. Nesses casos escreva: "Esse número não consta no manual deste equipamento."',
+  '- Trechos que terminam em "…" estão incompletos: apresente só o que está escrito e informe que o restante deve ser consultado no manual. Não complete de memória.',
+].join('\n');
+
+// Temperatura baixa para respostas técnicas presas aos trechos (Claude e Gemini).
+// AI_TEMPERATURE=off no Render remove o parâmetro sem deploy (chave geral, vale para todos).
+// Modelos Claude mais novos (Opus 4.7+, Sonnet 5+) rejeitam temperature fora do padrão com
+// HTTP 400 — por isso o Claude só recebe se estiver em claudeAcceptsTemperature().
+function parseTemperature(value) {
+  if (value === undefined || String(value).trim() === '') return 0.2;
+  if (/^(off|none|false)$/i.test(String(value).trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : 0.2;
+}
+const AI_TEMPERATURE = parseTemperature(process.env.AI_TEMPERATURE);
+
+// Fail-safe: temperature só vai para modelos Claude que comprovadamente aceitam.
+// Qualquer modelo fora da lista (inclusive futuros) recebe o padrão do provedor.
+function claudeAcceptsTemperature(model) {
+  return /^claude-(haiku-4-5|sonnet-4-5|sonnet-4-6)(?:-|$)/.test(String(model || ''));
+}
 
 // ── Embeddings ────────────────────────────────────────────────────────────────
 const KEYS = [
@@ -345,16 +374,30 @@ function keywordSearch(query, key, topK = 5) {
 }
 
 // ── Lazy AI providers ─────────────────────────────────────────────────────────
+function buildClaudeParams(systemPrompt, messages, maxTokens, model) {
+  const resolvedModel = model || ANTHROPIC_MODEL;
+  const sendTemperature = AI_TEMPERATURE !== null && claudeAcceptsTemperature(resolvedModel);
+  return {
+    model: resolvedModel,
+    max_tokens: maxTokens || 3072,
+    ...(sendTemperature ? { temperature: AI_TEMPERATURE } : {}),
+    system: systemPrompt,
+    messages,
+  };
+}
+
+function buildGeminiConfig(systemPrompt) {
+  return {
+    systemInstruction: systemPrompt,
+    ...(AI_TEMPERATURE === null ? {} : { temperature: AI_TEMPERATURE }),
+  };
+}
+
 async function callClaude(systemPrompt, messages, maxTokens, model, onDelta) {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   let fullText = '';
-  const stream = await client.messages.stream({
-    model: model || ANTHROPIC_MODEL,
-    max_tokens: maxTokens || 3072,
-    system: systemPrompt,
-    messages,
-  });
+  const stream = await client.messages.stream(buildClaudeParams(systemPrompt, messages, maxTokens, model));
   for await (const event of stream) {
     if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
       onDelta(event.delta.text);
@@ -399,7 +442,7 @@ async function callGemini(systemPrompt, messages, maxTokens, onDelta) {
   try {
     const chat = ai.chats.create({
       model: GEMINI_MODEL,
-      config: { systemInstruction: systemPrompt },
+      config: buildGeminiConfig(systemPrompt),
       history,
     });
     const stream = await chat.sendMessageStream({ message: userText });
