@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
-  Linking, KeyboardAvoidingView, Platform, Alert,
+  Linking, KeyboardAvoidingView, Platform, Alert, AppState,
 } from 'react-native';
 import { searchManual, searchErrorCode, searchErrorCodeEntries, hasRelevantContent, computeFoundInManual, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
@@ -17,6 +17,7 @@ import { favoriteId, isFavorite, textHash } from './favorites';
 import { getErrorFamily } from './errorFamilies';
 import { canSaveCodeFavorite, createCodeFavorite } from './codeFavorites';
 import { getValidToken } from './auth';
+import { takeCompleteSse, createInactivityTimer } from './sseStream';
 import * as Clipboard from 'expo-clipboard';
 
 const AUTH_REQUIRED_MESSAGE = 'Sessão expirada, faça login novamente.';
@@ -35,20 +36,6 @@ function friendlyError(err) {
   if (msg.includes('Failed to fetch') || msg.includes('Network request failed'))
     return 'Sem conexão com o servidor. Verifique sua internet.';
   return 'Erro: ' + msg;
-}
-
-// Parser SSE puro — extrai eventos de um trecho de texto SSE.
-// Puro (sem side-effects): testável fora do componente e compartilhado entre
-// onprogress e onload para evitar duplicação da lógica de parsing.
-function parseSseText(text) {
-  const events = [];
-  for (const line of text.split('\n')) {
-    if (!line.startsWith('data: ')) continue;
-    const data = line.slice(6).trim();
-    if (!data) continue;
-    try { events.push(JSON.parse(data)); } catch {}
-  }
-  return events;
 }
 
 export function createRequestId(now = Date.now(), random = Math.random) {
@@ -80,6 +67,8 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const copyFeedbackTimerRef = useRef(null);
+  // Timer de inatividade da requisição em andamento (null quando não há nenhuma)
+  const idleTimerRef = useRef(null);
 
   // searchKeys derivado do manual — estável durante a vida do componente (key={chatKey})
   const primaryKey = MANUAL_INDEX_MAP[manual.id] || manual.indexKey || 'e52645_guia';
@@ -92,6 +81,17 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
   }, []);
 
   useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
+
+  // Segundo plano: pausa o timeout de inatividade da requisição em andamento e, ao voltar,
+  // dá 60 s novos. Sem isso o timer congelado disparava ao voltar e abortava a resposta.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      const idle = idleTimerRef.current;
+      if (!idle) return;
+      if (state === 'active') idle.resume(); else idle.suspend();
+    });
+    return () => sub.remove();
+  }, []);
 
   // Pré-carrega embeddings do manual atual; libera ao desmontar (manual trocado via key={})
   useEffect(() => {
@@ -245,10 +245,11 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     // Em erro de REDE (não do servidor), tenta de novo 1x: ao voltar do segundo
     // plano no Android a 1ª conexão costuma estar "stale" e falha; a 2ª funciona.
     function startRequest(attempt) {
-      let timeoutId;
       let firstChunk = true;
       let doneReceived = false;
       let lastIndex = 0;
+      // Pedaço final ainda incompleto (linha "data: {...}" cortada por um read da rede)
+      let pending = '';
       const xhr = new XMLHttpRequest();
       xhr.open('POST', API_URL);
       xhr.setRequestHeader('Content-Type', 'application/json');
@@ -257,26 +258,31 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
 
       // Timeout de INATIVIDADE: 60s sem nenhum chunk → aborta. Reinicia a cada dado
       // recebido, permitindo respostas longas (procedimentos completos) desde que
-      // os tokens continuem fluindo.
-      const armTimeout = () => {
-        clearTimeout(timeoutId);
-        timeoutId = setTimeout(() => {
-          xhr.abort();
-          setMessages(m => m.map(msg =>
-            msg.id === aiMsgId
-              ? { ...msg, text: friendlyError({ name: 'AbortError' }), isError: true, streaming: false }
-              : msg
-          ));
-          setLoading(false);
-          scrollToBottom();
-        }, 60000);
+      // os tokens continuem fluindo. Pausado em segundo plano (listener de AppState).
+      const idle = createInactivityTimer(() => {
+        if (idleTimerRef.current === idle) idleTimerRef.current = null;
+        xhr.abort();
+        setMessages(m => m.map(msg =>
+          msg.id === aiMsgId
+            ? { ...msg, text: friendlyError({ name: 'AbortError' }), isError: true, streaming: false }
+            : msg
+        ));
+        setLoading(false);
+        scrollToBottom();
+      }, 60000);
+      idleTimerRef.current = idle;
+      const finishIdle = () => {
+        idle.stop();
+        if (idleTimerRef.current === idle) idleTimerRef.current = null;
       };
 
       xhr.onprogress = () => {
-        armTimeout();
-        const raw = xhr.responseText.slice(lastIndex);
+        idle.arm();
+        pending += xhr.responseText.slice(lastIndex);
         lastIndex = xhr.responseText.length;
-        for (const ev of parseSseText(raw)) {
+        const { events, rest } = takeCompleteSse(pending);
+        pending = rest;
+        for (const ev of events) {
           if (ev.type === 'delta' && ev.text) {
             if (firstChunk) { firstChunk = false; setLoading(false); }
             setMessages(m => m.map(msg =>
@@ -316,7 +322,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       };
 
       xhr.onload = () => {
-        clearTimeout(timeoutId);
+        finishIdle();
         if (xhr.status === 401) {
           setMessages(m => m.map(msg =>
             msg.id === aiMsgId
@@ -350,9 +356,13 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
           return;
         }
         if (!doneReceived) {
-          // Processar SSE restante não lido pelo onprogress (offset lastIndex evita duplicação).
-          // Gemini e providers rápidos podem entregar tudo antes do onprogress disparar.
-          for (const ev of parseSseText(xhr.responseText.slice(lastIndex))) {
+          // Processar SSE restante não lido pelo onprogress (offset lastIndex evita duplicação)
+          // + a linha incompleta guardada em `pending`. Gemini e providers rápidos podem
+          // entregar tudo antes do onprogress disparar.
+          const { events: finalEvents } = takeCompleteSse(pending + xhr.responseText.slice(lastIndex), true);
+          pending = '';
+          lastIndex = xhr.responseText.length;
+          for (const ev of finalEvents) {
             if (ev.type === 'delta' && ev.text) {
               setMessages(m => m.map(msg =>
                 msg.id === aiMsgId ? { ...msg, text: msg.text + ev.text } : msg
@@ -419,7 +429,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       };
 
       xhr.onerror = () => {
-        clearTimeout(timeoutId);
+        finishIdle();
         // Erro de rede: o request não chegou ao servidor → retry seguro (sem duplicar).
         if (attempt < 2) {
           setMessages(m => m.map(msg =>
@@ -437,7 +447,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
         scrollToBottom();
       };
 
-      armTimeout();
+      idle.arm();
       xhr.send(payload);
     }
 

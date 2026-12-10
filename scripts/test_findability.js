@@ -18,11 +18,13 @@ import { getErrorFamily } from '../src/errorFamilies.js';
 import { canSaveCodeFavorite, createCodeFavorite, getCodeFavoriteRestoreMessages } from '../src/codeFavorites.js';
 import { clearAllConversations, clearConversation, deleteConversationMessage } from '../src/conversationState.js';
 import { ONBOARDING_STEPS, getOnboardingStep, onboardingStorageKey } from '../src/onboarding.js';
+import { takeCompleteSse, createInactivityTimer } from '../src/sseStream.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
 const srcChatJs = readFileSync(resolve(ROOT, 'src/ChatScreen.js'), 'utf8');
+const srcSseJs = readFileSync(resolve(ROOT, 'src/sseStream.js'), 'utf8');
 const srcAppJs = readFileSync(resolve(ROOT, 'App.js'), 'utf8');
 const srcDataJs = readFileSync(resolve(ROOT, 'src/data.js'), 'utf8');
 const srcAuthJs = readFileSync(resolve(ROOT, 'src/auth.js'), 'utf8');
@@ -98,7 +100,7 @@ function computeFoundInManual(errorChunks, chunks, hasRC) {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── parseSseText copiado VERBATIM de src/ChatScreen.js ───────────────────────
+// ── parseSseText copiado VERBATIM de src/sseStream.js ────────────────────────
 function parseSseText(text) {
   const events = [];
   for (const line of text.split('\n')) {
@@ -257,7 +259,7 @@ console.log('[Sync guard] Verificando sincronização com src/search.js e src/Ch
     ['wildcardMatchHP',      srcSearch],
     ['searchErrorCode',      srcSearch],
     ['computeFoundInManual', srcSearch],
-    ['parseSseText',         srcChatJs],
+    ['parseSseText',         srcSseJs],
     ['createRequestId',      srcChatJs],
     ['buildChatHistory',     srcChatJs],
     ['getMessageCopyText',   srcChatJs],
@@ -804,6 +806,113 @@ console.log('\n[parseSseText] parser SSE — fix Gemini onload');
   const ok_e = totalEvents === 3 && doneSeenInProgress && onloadEvs.length === 0;
   console.log(`  [${ok_e ? '✓' : '✗ FAIL'}] (e) stream incremental via onprogress (${totalEvents} eventos) → onload produz ${onloadEvs.length} eventos (sem duplicação)`);
   if (ok_e) pass++; else fail++;
+}
+
+// ── Stream SSE sem perda de texto (buffer de linha) ──────────────────────────
+console.log('\n[SSE buffer] linha "data:" cortada por um read da rede não perde texto');
+{
+  const tst = (name, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${name}`); if (ok) pass++; else fail++; };
+
+  // O ChatScreen consome o stream exatamente como o harness abaixo
+  tst('ChatScreen não usa mais parseSseText direto (sem slice que descarta linha cortada)', !srcChatJs.includes('parseSseText('));
+  tst('onprogress acumula em pending e consome só linhas completas',
+    srcChatJs.includes('pending += xhr.responseText.slice(lastIndex);') && srcChatJs.includes('const { events, rest } = takeCompleteSse(pending);') && srcChatJs.includes('pending = rest;'));
+  tst('onload processa o resto guardado (final=true)', srcChatJs.includes('takeCompleteSse(pending + xhr.responseText.slice(lastIndex), true)'));
+
+  // Harness = sequência onprogress (um por corte) + onload, com o fallback JSON do ChatScreen
+  const simulate = (body, cuts, take = takeCompleteSse) => {
+    let responseText = '', lastIndex = 0, pending = '', text = '', done = false, usage = 0;
+    const handle = evs => { for (const ev of evs) {
+      if (ev.type === 'delta' && ev.text) text += ev.text;
+      else if (ev.type === 'done') done = true;
+      else if (ev.type === 'usage') usage++;
+    } };
+    for (const c of [...cuts, body.length]) {
+      responseText = body.slice(0, c);
+      pending += responseText.slice(lastIndex); lastIndex = responseText.length;
+      const { events, rest } = take(pending); pending = rest; handle(events);
+    }
+    if (!done) handle(take(pending + responseText.slice(lastIndex), true).events);
+    let fallbackError = false;
+    if (!done) { try { JSON.parse(responseText); } catch { fallbackError = true; } }
+    return { text, done, usage, fallbackError };
+  };
+
+  // Stream gravado no formato do backend: usage + deltas + usage + done, com acentos, aspas, \n, emoji
+  const pieces = ['## Causa', ' provável\n', 'Fusor (Fusing unit) com "termistor"', ' aberto — ', 'verifique',
+    ' o conector J12 ', 'e a lâmpada 🔥 de aquecimento.\n', '1. Desligue', ' o equipamento.\n', '2. Meça a resistência', ' do termistor.'];
+  const ev = o => `data: ${JSON.stringify(o)}\n\n`;
+  const body = ev({ type: 'usage', used: 3, limit: 20, remaining: 17 }) + pieces.map(t => ev({ type: 'delta', text: t })).join('')
+    + ev({ type: 'usage', used: 4, limit: 20, remaining: 16 }) + ev({ type: 'done', foundInManual: true });
+  const expected = pieces.join('');
+
+  tst('sem cortes: texto idêntico + done + 2 usage', (() => { const r = simulate(body, []); return r.text === expected && r.done && r.usage === 2; })());
+
+  let badOne = 0;
+  for (let c = 1; c < body.length; c++) { const r = simulate(body, [c]); if (r.text !== expected || !r.done || r.usage !== 2 || r.fallbackError) badOne++; }
+  tst(`1 corte em CADA posição (${body.length - 1} posições): texto idêntico em 100% (falhas=${badOne})`, badOne === 0);
+
+  let seed = 12345; const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const SAMPLES = 50000; let badTwo = 0;
+  for (let i = 0; i < SAMPLES; i++) {
+    const a = 1 + rnd(body.length - 1), b = 1 + rnd(body.length - 1);
+    const r = simulate(body, a === b ? [a] : [Math.min(a, b), Math.max(a, b)]);
+    if (r.text !== expected || !r.done || r.usage !== 2 || r.fallbackError) badTwo++;
+  }
+  tst(`2 cortes, amostra de ${SAMPLES}: texto idêntico em 100% (falhas=${badTwo})`, badTwo === 0);
+
+  const doneStart = body.lastIndexOf('data: {"type":"done"');
+  let badDone = 0;
+  for (let c = doneStart + 1; c < body.length; c++) { const r = simulate(body, [c]); if (!r.done || r.fallbackError) badDone++; }
+  tst(`linha do done cortada em cada posição (${body.length - doneStart - 1}): done reconhecido, sem "Resposta inesperada" (falhas=${badDone})`, badDone === 0);
+
+  tst('stream sem \\n no fim: onload processa a última linha', (() => { const r = simulate(body.replace(/\n+$/, ''), [10]); return r.text === expected && r.done; })());
+  tst('JSON puro (backend antigo): nenhum evento → fallback JSON preservado',
+    (() => { const j = '{"content":[{"text":"resposta"}],"foundInManual":true}'; const r = simulate(j, [7, 20]); return r.text === '' && !r.done && !r.fallbackError; })());
+
+  // Resposta de ~8.000 chars em reads aleatórios de 200–1.600 bytes (sim do diagnóstico)
+  const para = 'Passo 1: Desligue o equipamento e remova o cabo de força. Abra a porta direita e verifique o fusor (Fusing unit) — não toque nas peças quentes. ';
+  let answer = '## Causa provável\n'; while (answer.length < 8000) answer += para; answer = answer.slice(0, 8000);
+  const ds = []; for (let i = 0, k = 0; i < answer.length; k++) { const n = 5 + (k * 7) % 40; ds.push(answer.slice(i, i + n)); i += n; }
+  const big = ds.map(t => ev({ type: 'delta', text: t })).join('') + ev({ type: 'done', foundInManual: true });
+  const fragRuns = (take) => { let bad = 0; for (let tr = 0; tr < 200; tr++) {
+    let s2 = tr + 1; const cuts = []; for (let p = 0; ; ) { s2 = (s2 * 1103515245 + 12345) & 0x7fffffff; p += 200 + (s2 % 1400); if (p >= big.length) break; cuts.push(p); }
+    const r = simulate(big, cuts, take); if (r.text !== answer || !r.done) bad++; } return bad; };
+  const fragNew = fragRuns(takeCompleteSse);
+  tst(`fragmentação aleatória (reads de 200–1600 bytes): texto diferente em ${fragNew}/200`, fragNew === 0);
+  // O teste morde: com o consumo antigo (descarta o resto) a mesma sim perde texto
+  const oldTake = (buf) => ({ events: parseSseText(buf), rest: '' });
+  const fragOld = fragRuns(oldTake);
+  tst(`controle: consumo antigo perde texto na mesma sim (${fragOld}/200 diferentes)`, fragOld > 0);
+}
+
+// ── Timeout de inatividade com pausa em segundo plano ────────────────────────
+console.log('\n[SSE timeout] 60 s de inatividade; pausado em segundo plano, 60 s novos ao voltar');
+{
+  const tst = (name, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${name}`); if (ok) pass++; else fail++; };
+  const fake = () => { let now = 0, seq = 0; const q = new Map();
+    return { setTimeout: (fn, ms) => { q.set(++seq, { fn, at: now + ms }); return seq; }, clearTimeout: id => q.delete(id),
+      advance(ms) { now += ms; for (const [id, t] of [...q].sort((a, b) => a[1].at - b[1].at)) if (t.at <= now && q.has(id)) { q.delete(id); t.fn(); } } }; };
+
+  { const t = fake(); let fired = 0; const idle = createInactivityTimer(() => fired++, 60000, t);
+    idle.arm(); t.advance(59999); const before = fired; t.advance(1);
+    tst('sem chunk por 60 s → dispara 1 vez (não antes)', before === 0 && fired === 1); }
+  { const t = fake(); let fired = 0; const idle = createInactivityTimer(() => fired++, 60000, t);
+    idle.arm(); t.advance(50000); idle.arm(); t.advance(50000);
+    tst('chunk no meio reinicia a contagem (50 s + 50 s sem disparo)', fired === 0); }
+  { const t = fake(); let fired = 0; const idle = createInactivityTimer(() => fired++, 60000, t);
+    idle.arm(); t.advance(30000); idle.suspend(); t.advance(10 * 60000);
+    const inBg = fired; idle.arm(); t.advance(10 * 60000); const armInBg = fired;
+    idle.resume(); t.advance(59999); const after59 = fired; t.advance(1);
+    tst('segundo plano por 10 min: não dispara (nem com chunk chegando em segundo plano)', inBg === 0 && armInBg === 0);
+    tst('ao voltar: 60 s novos (não dispara em 59,999 s, dispara em 60 s)', after59 === 0 && fired === 1); }
+  { const t = fake(); let fired = 0; const idle = createInactivityTimer(() => fired++, 60000, t);
+    idle.arm(); idle.stop(); idle.resume(); idle.arm(); t.advance(10 * 60000);
+    tst('requisição terminada (stop): nada mais dispara, nem com resume/arm', fired === 0); }
+  tst('ChatScreen pausa/retoma o timer no AppState e para no onload/onerror',
+    srcChatJs.includes("if (state === 'active') idle.resume(); else idle.suspend();")
+    && (srcChatJs.match(/finishIdle\(\);/g) || []).length === 2
+    && srcChatJs.includes('idleTimerRef.current = idle;'));
 }
 
 // ── Resumo ────────────────────────────────────────────────────────────────────
