@@ -87,7 +87,10 @@ backend/
   workflows/
     sync-backend.yml← push ao main com mudança em backend/ → atualiza manuais-hp via GitHub API
                        Requer secret MANUAIS_HP_TOKEN (fine-grained PAT, write em manuais-hp)
-    build.yml       ← build do APK Android (expo prebuild + gradlew assembleDebug)
+    build.yml       ← build do APK Android (expo prebuild + gradlew assembleRelease: bundle
+                       Hermes, libs de release, assinado com o debug.keystore do template —
+                       mesma chave dos APKs anteriores). O passo "Verify APK" falha o build se
+                       a chave (SHA-256 fac61745…3b9c), o package, o Hermes ou o não-debuggable mudarem.
                        Usa `npm ci` (PR #16) — intencional. Se o build falhar com erro de sync
                        entre package.json e package-lock.json, a correção é sincronizar o lock
                        (npm install local + commitar o lock junto da mudança que o originou).

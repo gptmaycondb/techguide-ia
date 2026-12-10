@@ -44,34 +44,63 @@ jobs:
       - name: Expo Prebuild
         run: npx expo prebuild --platform android --no-install
 
-      - name: Bundle JS
-        run: |
-          mkdir -p android/app/src/main/assets
-          npx react-native bundle \
-            --platform android \
-            --dev false \
-            --entry-file node_modules/expo/AppEntry.js \
-            --bundle-output android/app/src/main/assets/index.android.bundle \
-            --assets-dest android/app/src/main/res
-
-      - name: Build APK
+      # Release: o próprio Gradle gera o bundle JS (expo export:embed, mesmo entry
+      # node_modules/expo/AppEntry.js) e compila em bytecode Hermes; libs nativas de release.
+      # Assinatura: o build.gradle do prebuild assina o release com signingConfigs.debug
+      # (android/app/debug.keystore do template) — a MESMA chave dos APKs debug anteriores,
+      # então o APK instala por cima sem apagar favoritos e conversas. Conferido no passo seguinte.
+      - name: Build APK (release)
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon \
+          ./gradlew assembleRelease --no-daemon \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
+      # Trava de segurança: falha o build se a chave, o package ou o modo do APK mudarem.
+      # Chave diferente = Android recusa instalar por cima → desinstalar apaga os dados do técnico.
+      - name: Verify APK (assinatura, package, Hermes, não-debuggable)
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          APK: android/app/build/outputs/apk/release/app-release.apk
+          EXPECTED_PACKAGE: com.techguide.ia
+          # SHA-256 do certificado "CN=Android Debug" dos APKs já instalados (ex.: build 161)
+          EXPECTED_CERT_SHA256: fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          # (avisos "META-INF/... not protected by signature" são normais no esquema v2/v3: filtrados)
+          "$BT/apksigner" verify --verbose --print-certs "$APK" 2>&1 | grep -v '^WARNING: META-INF/' | tee certs.txt
+          [ "$(grep -c 'certificate SHA-256 digest:' certs.txt)" = "1" ] \
+            || { echo "::error::APK deve ter exatamente 1 certificado"; exit 1; }
+          grep -q "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" certs.txt \
+            || { echo "::error::Assinatura diferente da chave atual — instalar por cima falharia"; exit 1; }
+          "$BT/aapt2" dump badging "$APK" > badging.txt
+          head -1 badging.txt
+          grep -q "^package: name='$EXPECTED_PACKAGE' " badging.txt \
+            || { echo "::error::Package diferente de $EXPECTED_PACKAGE"; exit 1; }
+          if grep -q "application-debuggable" badging.txt; then
+            echo "::error::APK de release não pode ser debuggable"; exit 1
+          fi
+          unzip -p "$APK" assets/index.android.bundle > bundle.bin
+          MAGIC=$(head -c 4 bundle.bin | od -An -tx1 | tr -d ' \n')
+          echo "bundle: $(stat -c %s bundle.bin) bytes, magic=$MAGIC"
+          [ "$MAGIC" = "c61fbc03" ] \
+            || { echo "::error::index.android.bundle não é bytecode Hermes"; exit 1; }
+          echo "OK: chave $EXPECTED_CERT_SHA256, package $EXPECTED_PACKAGE, Hermes, não-debuggable"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TechGuide-IA-${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Build summary
         run: |
-          echo "### ✅ APK pronto!" >> $GITHUB_STEP_SUMMARY
+          echo "### ✅ APK pronto! (release, mesma chave dos anteriores — instala por cima)" >> $GITHUB_STEP_SUMMARY
+          echo "\`$(head -1 badging.txt)\`" >> $GITHUB_STEP_SUMMARY
           echo "📥 Baixe em **Actions → este run → Artifacts**" >> $GITHUB_STEP_SUMMARY
