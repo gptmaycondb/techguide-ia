@@ -2,6 +2,63 @@
 
 > **Regras de processo e portabilidade entre executores:** ver `AGENTS.md`.
 
+## Protocolo de auditoria (obrigatório)
+
+Maycon não é programador. Toda ação importante passa por um revisor externo (Claude no chat) antes de ser aplicada. O Claude Code executa; o revisor audita; o Maycon aprova e faz o merge.
+
+### O que é ação importante
+- Commit, push, abertura ou atualização de PR.
+- Instalar, remover ou atualizar dependência (package.json, lockfile).
+- Mudança no backend, autenticação, limite de consultas, prompt da IA, índices (`search_index.json`, `error_codes_index.json`), dados (`data.js`, `tips.js`) ou workflows de CI.
+- Apagar ou mover arquivos.
+- Qualquer coisa que afete produção (Render, Firebase) ou que peça variável de ambiente/segredo.
+
+**Não precisa de relatório:** ler arquivos, grep, rodar testes, dry-runs e diagnósticos só de leitura. Esses podem ser feitos livremente.
+
+### Regra
+Antes de qualquer ação importante: **PARE** e entregue o relatório abaixo. Só prossiga depois de o Maycon escrever "aprovado" (ou "aprovado com ajustes" + os ajustes). Sem resposta = não prosseguir.
+
+### Formato do relatório
+Um único bloco Markdown, pronto para o Maycon copiar e colar no chat do revisor:
+
+```
+# Relatório de auditoria — <título curto>
+Branch: <nome> | Base: <commit da main>
+
+## 1. Pedido e escopo
+O que foi pedido, em 1–3 linhas. O que está fora do escopo.
+
+## 2. O que foi feito
+Arquivos alterados (+/− linhas por arquivo) e o motivo de cada um.
+
+## 3. Trechos críticos do diff
+Trechos REAIS (copiados do diff, não resumidos) das partes de maior risco.
+
+## 4. Provas executadas
+Cada comando rodado + saída real (ou o trecho relevante). Nunca "deve funcionar".
+Suítes: findability, providers, backend, biometria, auditoria, export Android.
+Hash de índices/dados que não deveriam mudar.
+
+## 5. Antes / depois
+Comportamento antes e depois da mudança, com exemplo concreto.
+
+## 6. Não feito / fora do escopo
+O que ficou de fora e por quê.
+
+## 7. Riscos e rollback
+O que pode quebrar e como desfazer.
+
+## 8. Decisões pendentes
+Perguntas que só o Maycon pode responder, em linguagem simples.
+```
+
+### Princípios
+- Prova executada, nunca deduzida.
+- Se algo falhar ou sair diferente do plano, relatar, não esconder nem contornar.
+- Nunca fazer merge. PR sempre ready-for-review, só após aprovação.
+
+---
+
 App React Native (Expo) de suporte técnico para impressoras HP e Ricoh.
 Backend em `https://manuais-hp.onrender.com` — código em `backend/server.js` **neste repo**,
 sincronizado automaticamente para `gptmaycondb/manuais-hp` via GitHub Action no push ao `main`.
