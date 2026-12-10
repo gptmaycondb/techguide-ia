@@ -130,11 +130,27 @@ function createRequestId(now = Date.now(), random = Math.random) {
   return `${now.toString(36)}-${first}-${second}`;
 }
 
-function buildChatHistory(messages) {
-  return messages
-    .filter(m => m.role !== 'errorCode' && m.text)
-    .slice(-6)
-    .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
+// buildChatHistory + isCompleteAnswer copiados VERBATIM de src/ChatScreen.js (sync guard abaixo)
+const MAX_HISTORY_PAIRS = 2;
+
+function isCompleteAnswer(m) {
+  return !!m && m.role === 'ai' && typeof m.text === 'string' && m.text.trim() !== '' &&
+    !m.isError && !m.streaming && !m.offline;
+}
+
+function buildChatHistory(previousMessages, currentQuestion) {
+  const list = previousMessages.filter(m => m.role !== 'errorCode');
+  const pairs = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m.role !== 'user' || !m.text) continue;
+    if (isCompleteAnswer(list[i + 1])) { pairs.push(m, list[i + 1]); i++; }
+  }
+  return [
+    ...pairs.slice(-2 * MAX_HISTORY_PAIRS)
+      .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text })),
+    { role: 'user', content: currentQuestion },
+  ];
 }
 
 function getMessageCopyText(message) {
@@ -275,6 +291,7 @@ console.log('[Sync guard] Verificando sincronização com src/search.js e src/Ch
     ['parseSseText',         srcSseJs],
     ['createRequestId',      srcChatJs],
     ['buildChatHistory',     srcChatJs],
+    ['isCompleteAnswer',     srcChatJs],
     ['getMessageCopyText',   srcChatJs],
   ]) {
     const srcNorm  = normalize(extractFn(src,     fn));
@@ -393,18 +410,119 @@ for (const [code, modelId, expected] of [
   if (ok) pass++; else fail++;
 }
 
-console.log('\n[Chat history] card local nao segue para provider');
+console.log('\n[Chat history] card local nao segue para provider; so pares completos');
 {
-  const history = buildChatHistory([
-    { role: 'user', text: '13.b2.d2' },
-    { role: 'errorCode', entries: [{ code: '13.B2.D2' }] },
-    { role: 'ai', text: 'Resposta anterior' },
-    { role: 'user', text: '13.B2.D2' },
-    { role: 'ai', text: '' },
-  ]);
-  const ok = history.length === 3 && history.every(message => typeof message.content === 'string' && message.content.length > 0);
-  console.log(`  [${ok ? '✓' : '✗ FAIL'}] errorCode/vazio excluidos; ${history.length} turnos com texto`);
-  if (ok) pass++; else fail++;
+  const t = (label, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}`); if (ok) pass++; else fail++; };
+  // H(msgs): o último item é a pergunta atual; chama como o ChatScreen (anteriores, q)
+  const H = msgs => JSON.stringify(buildChatHistory(msgs.slice(0, -1), msgs[msgs.length - 1].text));
+  const J = arr => JSON.stringify(arr.map(([role, content]) => ({ role, content })));
+  const U = text => ({ role: 'user', text });
+  const AI = (text, extra = {}) => ({ role: 'ai', text, streaming: false, ...extra });
+  const CARD = { role: 'errorCode', entries: [{ code: 'X' }] };
+
+  t('MAX_HISTORY_PAIRS = 2 no ChatScreen (mesmo valor da cópia)', srcChatJs.includes('export const MAX_HISTORY_PAIRS = 2;'));
+
+  // Teste original restaurado no formato real da chamada: 3 turnos, pergunta atual por último.
+  t('card errorCode excluído; par anterior + pergunta atual por último (3 turnos)',
+    JSON.stringify(buildChatHistory([U('13.b2.d2'), CARD, AI('Resposta anterior')], '13.B2.D2')) ===
+    J([['user', '13.b2.d2'], ['assistant', 'Resposta anterior'], ['user', '13.B2.D2']]));
+
+  // Chamada exatamente como o ChatScreen faz: buildChatHistory(messages, q), antes do card e da bolha
+  {
+    const call = srcChatJs.match(/const history = buildChatHistory\(([^)]*)\);/);
+    t('ChatScreen chama buildChatHistory(messages, q)', !!call && call[1] === 'messages, q');
+    t('q é o mesmo texto da mensagem do usuário', srcChatJs.includes("const userMsg = { id: Date.now(), role: 'user', text: q };"));
+    const iHist = srcChatJs.indexOf('const history = buildChatHistory(messages, q);');
+    t('histórico é montado antes do card de código e da bolha da IA',
+      iHist > 0 && iHist < srcChatJs.indexOf("role: 'errorCode', entries: errorEntries") &&
+      iHist < srcChatJs.indexOf("role: 'ai', text: '', streaming: true"));
+    t('payload envia esse histórico', srcChatJs.includes('messages: history,'));
+    const messages = [U('q1'), AI('r1'), U('SC992'), AI('', { streaming: true })];
+    const h = buildChatHistory(messages, 'SC541-01');
+    t('último item enviado é sempre { role: user, content: q }',
+      JSON.stringify(h[h.length - 1]) === JSON.stringify({ role: 'user', content: 'SC541-01' }));
+  }
+  // A pergunta atual não depende da ordem: bolha em andamento, card ou pergunta no fim das anteriores
+  for (const [label, prev] of [
+    ['bolha da IA em andamento no fim', [U('q1'), AI('r1'), U('q2'), AI('', { streaming: true })]],
+    ['card de código no fim', [U('q1'), AI('r1'), CARD]],
+    ['a própria pergunta já inserida no fim (ordem do C1)', [U('q1'), AI('r1'), U('q2')]],
+    ['bolha de erro no fim', [U('q1'), AI('r1'), U('x'), AI('falha', { isError: true })]],
+  ]) {
+    const h = buildChatHistory(prev, 'q2');
+    t(`pergunta atual sempre presente e por último: ${label}`,
+      JSON.stringify(h) === J([['user', 'q1'], ['assistant', 'r1'], ['user', 'q2']]));
+  }
+
+  // Caso A do relatório: resposta que travou/ficou vazia → pergunta órfã não vai junto
+  t('caso A (resposta vazia/travada): só a pergunta atual',
+    H([U('SC992'), AI('', { streaming: true }), U('SC541-01')]) === J([['user', 'SC541-01']]));
+  t('caso A sem bolha de IA (app fechou antes): só a pergunta atual',
+    H([U('SC992'), U('SC541-01')]) === J([['user', 'SC541-01']]));
+  // Caso B: bolha de erro não vira "resposta" da IA nem leva a pergunta junto
+  t('caso B (bolha de erro): só a pergunta atual',
+    H([U('SC992'), AI('Sem conexão com o servidor.', { isError: true }), U('SC541-01')]) === J([['user', 'SC541-01']]));
+  t('resposta parcial que terminou em erro (texto + isError) fica de fora',
+    H([U('A'), AI('meio da resp', { isError: true }), U('B')]) === J([['user', 'B']]));
+  t('resposta parcial salva com streaming:true (app morto no meio) fica de fora',
+    H([U('A'), AI('meio da resp', { streaming: true }), U('B')]) === J([['user', 'B']]));
+  t('resposta offline (trechos locais) fica de fora com a pergunta',
+    H([U('A'), AI('Modo offline — Trechos...', { offline: true }), U('B')]) === J([['user', 'B']]));
+  t('resposta só com espaços conta como vazia',
+    H([U('A'), AI('   \n '), U('B')]) === J([['user', 'B']]));
+
+  // Sequências mistas
+  t('mista: par ok, erro, card + par ok, offline, travada → 2 pares bons + atual',
+    H([U('q1'), AI('r1'), U('q2'), AI('falha', { isError: true }), U('q3'), CARD, AI('r3'),
+       U('q4'), AI('off', { offline: true }), U('q5'), AI('', { streaming: true }), U('q6')]) ===
+    J([['user', 'q1'], ['assistant', 'r1'], ['user', 'q3'], ['assistant', 'r3'], ['user', 'q6']]));
+  t('limite: só os 2 últimos pares completos + a pergunta atual',
+    H([U('q1'), AI('r1'), U('q2'), AI('r2'), U('q3'), AI('r3'), U('q4')]) ===
+    J([['user', 'q2'], ['assistant', 'r2'], ['user', 'q3'], ['assistant', 'r3'], ['user', 'q4']]));
+  t('várias perguntas seguidas sem resposta: nenhuma vai junto',
+    H([U('q1'), AI('r1'), U('x'), U('y'), U('z')]) === J([['user', 'q1'], ['assistant', 'r1'], ['user', 'z']]));
+  t('favorito restaurado (card + resposta sem pergunta) não vira par',
+    H([CARD, AI('resposta salva'), U('e a peça?')]) === J([['user', 'e a peça?']]));
+  t('mensagem antiga sem campo streaming (histórico salvo de versão anterior) conta como completa',
+    H([U('q1'), { role: 'ai', text: 'r1' }, U('q2')]) === J([['user', 'q1'], ['assistant', 'r1'], ['user', 'q2']]));
+  t('conversa limpa: mesmos turnos que a versão anterior (2 pares + atual)',
+    H([U('q1'), AI('r1'), U('q2'), AI('r2'), U('q3')]) ===
+    J([['user', 'q1'], ['assistant', 'r1'], ['user', 'q2'], ['assistant', 'r2'], ['user', 'q3']]));
+  t('conversa vazia: só a pergunta atual', H([U('primeira')]) === J([['user', 'primeira']]));
+
+  // A conversa visível não muda: a função não altera o array nem as mensagens
+  {
+    const msgs = [U('SC992'), AI('', { streaming: true }), CARD, U('q'), AI('r'), U('SC541-01')];
+    const before = JSON.stringify(msgs);
+    buildChatHistory(msgs, 'nova');
+    t('buildChatHistory não altera as mensagens da tela', JSON.stringify(msgs) === before);
+    t('ChatScreen ainda mostra newMsgs inteiro; só o histórico enviado é filtrado',
+      srcChatJs.includes('const newMsgs = [...messages, userMsg];') && srcChatJs.includes('setMessages(newMsgs);'));
+  }
+
+  // Propriedade com semente fixa: 3000 conversas aleatórias
+  {
+    let seed = 20261210;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const kinds = [
+      () => AI('ok ' + rnd()), () => AI(''), () => AI('x', { isError: true }), () => AI('x', { streaming: true }),
+      () => AI('x', { offline: true }), () => CARD, () => U('u ' + rnd()), () => ({ role: 'ai', text: 'legado' }),
+    ];
+    let bad = 0;
+    for (let n = 0; n < 3000; n++) {
+      const msgs = [];
+      const len = Math.floor(rnd() * 14);
+      for (let k = 0; k < len; k++) msgs.push(kinds[Math.floor(rnd() * kinds.length)]());
+      const h = buildChatHistory(msgs, 'ATUAL');
+      const valid = new Set(msgs.filter(isCompleteAnswer).map(m => m.text));
+      const alternates = h.every((m, i) => m.role === (i % 2 === 0 ? 'user' : 'assistant'));
+      const ok = h.length % 2 === 1 && h.length <= 2 * MAX_HISTORY_PAIRS + 1 && alternates &&
+        h[h.length - 1].content === 'ATUAL' &&
+        h.filter(m => m.role === 'assistant').every(m => valid.has(m.content));
+      if (!ok) bad++;
+    }
+    t('3000 conversas aleatórias: começa em user, alterna, termina na pergunta atual, só respostas válidas, ≤ 5 turnos', bad === 0);
+  }
 }
 
 console.log('\n[Code favorite] snapshot autossuficiente e restauracao local');

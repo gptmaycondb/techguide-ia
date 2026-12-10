@@ -45,11 +45,32 @@ export function createRequestId(now = Date.now(), random = Math.random) {
   return `${now.toString(36)}-${first}-${second}`;
 }
 
-export function buildChatHistory(messages) {
-  return messages
-    .filter(m => m.role !== 'errorCode' && m.text)
-    .slice(-6)
-    .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
+// Histórico enviado à IA: só pares completos (pergunta + resposta válida da IA) e, no fim,
+// a pergunta atual — recebida separada, nunca deduzida da ordem do array (o card de código e a
+// bolha da IA em andamento podem estar em qualquer posição). Pergunta anterior sem resposta
+// válida (vazia, travada, erro, offline) fica de fora, para a IA não responder uma pergunta
+// antiga junto com a nova. Cards de código (errorCode) não vão para a IA. A conversa visível
+// na tela não muda.
+export const MAX_HISTORY_PAIRS = 2;
+
+export function isCompleteAnswer(m) {
+  return !!m && m.role === 'ai' && typeof m.text === 'string' && m.text.trim() !== '' &&
+    !m.isError && !m.streaming && !m.offline;
+}
+
+export function buildChatHistory(previousMessages, currentQuestion) {
+  const list = previousMessages.filter(m => m.role !== 'errorCode');
+  const pairs = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m.role !== 'user' || !m.text) continue;
+    if (isCompleteAnswer(list[i + 1])) { pairs.push(m, list[i + 1]); i++; }
+  }
+  return [
+    ...pairs.slice(-2 * MAX_HISTORY_PAIRS)
+      .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text })),
+    { role: 'user', content: currentQuestion },
+  ];
 }
 
 export function getMessageCopyText(message) {
@@ -159,8 +180,8 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     setLoading(true);
     scrollToBottom();
 
-    // Limit history to last 6 messages (3 exchanges) to avoid growing token cost
-    const history = buildChatHistory(newMsgs);
+    // Até MAX_HISTORY_PAIRS pares completos das mensagens ANTERIORES + a pergunta atual (q) por último
+    const history = buildChatHistory(messages, q);
 
     const errorEntries = searchErrorCodeEntries(q, searchKeys);
     // Busca semântica on-device quando modelo está pronto; fallback keyword se ainda não carregou
