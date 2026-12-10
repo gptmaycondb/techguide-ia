@@ -25,6 +25,8 @@ const ROOT = resolve(__dirname, '..');
 
 const srcChatJs = readFileSync(resolve(ROOT, 'src/ChatScreen.js'), 'utf8');
 const srcSseJs = readFileSync(resolve(ROOT, 'src/sseStream.js'), 'utf8');
+// C1: leitura do stream/XHR saiu do ChatScreen para src/chatRequest.js (sem React Native)
+const srcRequestJs = readFileSync(resolve(ROOT, 'src/chatRequest.js'), 'utf8');
 const srcAppJs = readFileSync(resolve(ROOT, 'App.js'), 'utf8');
 const srcDataJs = readFileSync(resolve(ROOT, 'src/data.js'), 'utf8');
 const srcAuthJs = readFileSync(resolve(ROOT, 'src/auth.js'), 'utf8');
@@ -331,24 +333,24 @@ console.log('\n[Message actions] selecao nativa e copia integral');
 console.log('\n[Backend auth] token Firebase e 401 no ChatScreen');
 {
   const tokenReadAt = srcChatJs.indexOf('authToken = await getValidToken()');
-  const requestAt = srcChatJs.indexOf('const xhr = new XMLHttpRequest()');
+  const requestAt = srcChatJs.indexOf('const request = createChatRequest({');
   const requestIdAt = srcChatJs.indexOf('const requestId = createRequestId()');
-  const retryFunctionAt = srcChatJs.indexOf('function startRequest(attempt)');
+  const retryFunctionAt = srcChatJs.indexOf('const request = createChatRequest({');
   const deterministicId = createRequestId(1234567890, () => 0.123456789);
   const checks = [
     ['ChatScreen importa getValidToken', srcChatJs.includes("import { getValidToken } from './auth'")],
     ['token e renovado antes de criar o XHR', tokenReadAt >= 0 && requestAt > tokenReadAt],
-    ['Authorization usa Bearer token', srcChatJs.includes("xhr.setRequestHeader('Authorization', `Bearer ${authToken}`)")],
-    ['401 tem tratamento dedicado antes do fallback', srcChatJs.includes('if (xhr.status === 401)')],
+    ['Authorization usa Bearer token (chatRequest recebe o authToken do ChatScreen)', srcRequestJs.includes("xhr.setRequestHeader('Authorization', `Bearer ${authToken}`)") && srcChatJs.includes('      authToken,\n')],
+    ['401 tem tratamento dedicado antes do fallback', srcRequestJs.includes('if (xhr.status === 401)') && srcRequestJs.indexOf('if (xhr.status === 401)') < srcRequestJs.indexOf('Fallback JSON puro')],
     ['mensagem de sessao expirada e clara', srcChatJs.includes('Sessão expirada, faça login novamente.')],
     ['getValidToken renova token perto de expirar', srcAuthJs.includes('Number(expiry) > Date.now() + 60000') && srcAuthJs.includes('await _refreshToken(refreshToken, email)')],
-    ['evento SSE usage atualiza contador global', srcChatJs.includes("ev.type === 'usage'") && srcChatJs.includes('onUsage(ev.unlimited')],
+    ['evento SSE usage atualiza contador global', srcSseJs.includes("ev.type === 'usage'") && srcRequestJs.includes('if (acc.usage) onUsage(acc.usage);') && srcChatJs.includes('      onUsage,\n')],
     ['contador global sobrevive a troca de modelo', srcAppJs.includes('const [dailyUsage, setDailyUsage] = useState(null)') && srcAppJs.includes('usage={dailyUsage}')],
-    ['limite pessoal e provider 429 têm mensagens distintas', srcChatJs.includes('DAILY_LIMIT_MESSAGE') && srcChatJs.includes('PROVIDER_LIMIT_MESSAGE') && srcChatJs.includes("response.error === 'rate_limit'")],
+    ['limite pessoal e provider 429 têm mensagens distintas', srcChatJs.includes('texts: { auth: AUTH_REQUIRED_MESSAGE, daily: DAILY_LIMIT_MESSAGE, provider: PROVIDER_LIMIT_MESSAGE }') && srcRequestJs.includes("response.error === 'rate_limit'") && srcRequestJs.includes('isPersonalLimit ? texts.daily : texts.provider')],
     ['app não acessa Firestore diretamente', !/firestore|firebase-admin/i.test([srcAppJs, srcChatJs, srcAuthJs].join('\n'))],
     ['requestId tem formato aceito pelo backend', /^[A-Za-z0-9_-]{16,128}$/.test(deterministicId)],
     ['requestId nasce antes do retry e entra no payload', requestIdAt >= 0 && requestIdAt < retryFunctionAt && srcChatJs.includes('requestId,')],
-    ['retry reutiliza o payload com o mesmo requestId', srcChatJs.includes('setTimeout(() => startRequest(attempt + 1)') && srcChatJs.includes('xhr.send(payload)')],
+    ['retry reutiliza o payload com o mesmo requestId', srcRequestJs.includes('startAttempt(attempt + 1)') && srcRequestJs.includes('xhr.send(payload)') && srcChatJs.includes('      payload,\n')],
   ];
   for (const [label, ok] of checks) {
     console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}`);
@@ -944,11 +946,11 @@ console.log('\n[SSE buffer] linha "data:" cortada por um read da rede não perde
 {
   const tst = (name, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${name}`); if (ok) pass++; else fail++; };
 
-  // O ChatScreen consome o stream exatamente como o harness abaixo
-  tst('ChatScreen não usa mais parseSseText direto (sem slice que descarta linha cortada)', !srcChatJs.includes('parseSseText('));
+  // O stream é consumido (src/chatRequest.js) exatamente como o harness abaixo
+  tst('ChatScreen/chatRequest não usam parseSseText direto (sem slice que descarta linha cortada)', !srcChatJs.includes('parseSseText(') && !srcRequestJs.includes('parseSseText('));
   tst('onprogress acumula em pending e consome só linhas completas',
-    srcChatJs.includes('pending += xhr.responseText.slice(lastIndex);') && srcChatJs.includes('const { events, rest } = takeCompleteSse(pending);') && srcChatJs.includes('pending = rest;'));
-  tst('onload processa o resto guardado (final=true)', srcChatJs.includes('takeCompleteSse(pending + xhr.responseText.slice(lastIndex), true)'));
+    srcRequestJs.includes('pending += xhr.responseText.slice(lastIndex);') && srcRequestJs.includes('const { events, rest } = takeCompleteSse(pending);') && srcRequestJs.includes('pending = rest;'));
+  tst('onload processa o resto guardado (final=true)', srcRequestJs.includes('takeCompleteSse(pending + xhr.responseText.slice(lastIndex), true)'));
 
   // Harness = sequência onprogress (um por corte) + onload, com o fallback JSON do ChatScreen
   const simulate = (body, cuts, take = takeCompleteSse) => {
@@ -1040,10 +1042,708 @@ console.log('\n[SSE timeout] 60 s de inatividade; pausado em segundo plano, 60 s
   { const t = fake(); let fired = 0; const idle = createInactivityTimer(() => fired++, 60000, t);
     idle.arm(); idle.stop(); idle.resume(); idle.arm(); t.advance(10 * 60000);
     tst('requisição terminada (stop): nada mais dispara, nem com resume/arm', fired === 0); }
-  tst('ChatScreen pausa/retoma o timer no AppState e para no onload/onerror',
-    srcChatJs.includes("if (state === 'active') idle.resume(); else idle.suspend();")
-    && (srcChatJs.match(/finishIdle\(\);/g) || []).length === 2
-    && srcChatJs.includes('idleTimerRef.current = idle;'));
+  tst('AppState por requisição pausa/retoma o timer; ChatScreen não tem mais listener próprio',
+    srcRequestJs.includes("if (state === 'active') idle.resume(); else idle.suspend();")
+    && !srcChatJs.includes('AppState.addEventListener') && srcChatJs.includes('appState: AppState,'));
+}
+
+// ── C1: resposta sem travar (src/chatRequest.js + src/chatView.js) ───────────
+console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; done/erro na hora; detach; retry; AppState por requisição');
+{
+  const tst = (name, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${name}`); if (ok) pass++; else fail++; };
+  const R = await import('../src/chatRequest.js');
+  const V = await import('../src/chatView.js');
+  const S = await import('../src/sseStream.js');
+
+  // Relógio e timers falsos (o tempo só anda em advance)
+  const fakeClock = () => { let now = 0, seq = 0; const q = new Map();
+    const api = {
+      now: () => now,
+      setTimeout: (fn, ms) => { q.set(++seq, { fn, at: now + Math.max(0, ms || 0) }); return seq; },
+      clearTimeout: id => q.delete(id),
+      pending: () => q.size,
+      advance(ms) { const end = now + ms;
+        for (;;) { const next = [...q].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+          if (!next) break; q.delete(next[0]); now = next[1].at; next[1].fn(); }
+        now = end; },
+    };
+    return api; };
+  class FakeXhr {
+    constructor(log) { this.responseText = ''; this.status = 0; this.headers = {}; this.sent = null; this.aborted = false; log.push(this); }
+    open(method, url) { this.method = method; this.url = url; }
+    setRequestHeader(k, v) { this.headers[k] = v; }
+    send(p) { this.sent = p; }
+    abort() { this.aborted = true; }
+    feed(t) { this.responseText += t; this.onprogress && this.onprogress(); }
+    finish(status = 200) { this.status = status; this.onload && this.onload(); }
+    fail() { this.onerror && this.onerror(); }
+  }
+  const fakeAppState = () => { const subs = new Set();
+    return { addEventListener: (type, fn) => { subs.add(fn); return { remove: () => subs.delete(fn) }; },
+      emit: s => [...subs].forEach(fn => fn(s)), count: () => subs.size }; };
+  const ev = o => `data: ${JSON.stringify(o)}\n\n`;
+  const friendly = err => (err.name === 'AbortError' ? 'TIMEOUT' : 'ERR:' + err.message);
+  const TEXTS = { auth: 'AUTH', daily: 'DAILY', provider: 'PROVIDER' };
+  const GROUND = { source: 'Manual: X', fromManual: true };
+
+  // Monta uma requisição nova com espiões. inBatch confere que todo efeito acontece dentro de batchedUpdates.
+  function harness({ grounding = GROUND } = {}) {
+    const clock = fakeClock(), xhrs = [], app = fakeAppState();
+    const h = { clock, xhrs, app, msgs: [{ id: 1, role: 'ai', text: '', streaming: true }],
+      commits: 0, drafts: [], usages: [], firstText: 0, settled: 0, shown: 0, auth: 0, batches: 0, outside: 0, inBatch: false };
+    const guard = name => { if (!h.inBatch) h.outside++; };
+    h.req = R.createChatRequest({
+      url: 'URL', payload: 'PAYLOAD', authToken: 'TOKEN', texts: TEXTS, friendlyError: friendly, grounding,
+      commit: patch => { guard('commit'); h.commits++; h.msgs = h.msgs.map(m => (m.id === 1 ? patch(m) : m)); },
+      showDraft: t => { guard('draft'); h.drafts.push(t); },
+      onFirstText: () => { guard('first'); h.firstText++; },
+      onUsage: u => { guard('usage'); h.usages.push(u); },
+      onAuthRequired: () => { h.auth++; },
+      onSettled: () => { guard('settled'); h.settled++; },
+      onTextShown: () => { guard('shown'); h.shown++; },
+      env: { createXhr: () => new FakeXhr(xhrs), setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, now: clock.now,
+        appState: app, batchedUpdates: fn => { h.batches++; const prev = h.inBatch; h.inBatch = true; try { fn(); } finally { h.inBatch = prev; } } },
+    });
+    h.req.start();
+    h.xhr = () => xhrs[xhrs.length - 1];
+    h.draftsText = () => h.drafts.filter(d => d !== null);
+    return h;
+  }
+  const deltas = n => Array.from({ length: n }, (_, i) => `t${i} ação ${i % 7 === 0 ? '🔥' : 'é'}\n`);
+
+  // ── Item 6 do complemento: 600 eventos de uma vez ─────────────────────────
+  {
+    const h = harness(); const parts = deltas(600);
+    h.xhr().feed(parts.map(t => ev({ type: 'delta', text: t })).join(''));
+    tst('1 onprogress com 600 deltas → ≤ 1 atualização de tela e ≤ 1 pedido de scroll, 0 commits no App',
+      h.drafts.length <= 1 && h.shown <= 1 && h.commits === 0);
+    tst('… e o texto mostrado é a concatenação dos 600 deltas', h.drafts[h.drafts.length - 1] === parts.join(''));
+    tst('… dentro de 1 único batchedUpdates', h.batches === 1 && h.outside === 0);
+    h.xhr().feed(ev({ type: 'done', foundInManual: true })); h.xhr().finish(200);
+    tst('done depois: 1 commit com texto completo, streaming:false e selo',
+      h.commits === 1 && h.msgs[0].text === parts.join('') && h.msgs[0].streaming === false && h.msgs[0].source === 'Manual: X' && h.msgs[0].fromManual === true);
+  }
+  {
+    const h = harness(); const parts = deltas(600);
+    h.xhr().responseText = parts.map(t => ev({ type: 'delta', text: t })).join('') + ev({ type: 'done', foundInManual: true });
+    h.xhr().finish(200);
+    tst('onload com 600 deltas no resto do buffer → 1 commit, nenhum rascunho de texto, texto completo',
+      h.commits === 1 && h.draftsText().length === 0 && h.msgs[0].text === parts.join('') && h.msgs[0].streaming === false);
+    tst('… e termina (settled 1×), rascunho limpo, tudo dentro de batchedUpdates', h.settled === 1 && h.drafts[h.drafts.length - 1] === null && h.outside === 0);
+  }
+  {
+    const h = harness(); const parts = deltas(600);
+    h.xhr().feed(ev({ type: 'usage', used: 1, limit: 20, remaining: 19 }) + parts.map(t => ev({ type: 'delta', text: t })).join('')
+      + ev({ type: 'usage', used: 2, limit: 20, remaining: 18 }) + ev({ type: 'done', foundInManual: true }));
+    tst('lote misto (usage + 600 deltas + usage + done) → 1 commit já com streaming:false e selo; 1 onUsage com o último',
+      h.commits === 1 && h.msgs[0].streaming === false && h.msgs[0].source === 'Manual: X' &&
+      h.usages.length === 1 && h.usages[0].used === 2 && h.draftsText().length === 0);
+  }
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'antes ' }) + ev({ type: 'error', error: 'provider_error', message: 'boom' }) + ev({ type: 'delta', text: ' depois' }));
+    tst('lote com error no meio → 1 commit: texto de erro (+ o que vier depois, como antes), isError, streaming:false',
+      h.commits === 1 && h.msgs[0].text === 'ERR:boom depois' && h.msgs[0].isError === true && h.msgs[0].streaming === false);
+    h.xhr().finish(200);
+    tst('… e o onload não reaplica nada (sem commit extra)', h.commits === 1 && h.settled === 1);
+  }
+  {
+    const all = deltas(600); const one = harness(); const many = harness();
+    one.xhr().feed(all.map(t => ev({ type: 'delta', text: t })).join('') + ev({ type: 'done' })); one.xhr().finish(200);
+    for (const t of all) many.xhr().feed(ev({ type: 'delta', text: t }));
+    many.xhr().feed(ev({ type: 'done' })); many.xhr().finish(200);
+    tst('600 lotes de 1 evento → mensagem final idêntica a 1 lote de 600', JSON.stringify(one.msgs) === JSON.stringify(many.msgs));
+    tst('600 lotes no mesmo instante → 1 atualização de tela (resto agrupado no timer, que done cancelou)', many.draftsText().length === 1 && many.commits === 1);
+  }
+
+  // ── Flush ≤ 1 a cada 100 ms, 1 timer pendente; done/erro/timeout na hora ─
+  {
+    const h = harness(); const times = [];
+    const draftSpy = h.drafts; let lastLen = 0;
+    for (let i = 0; i < 600; i++) {
+      h.xhr().feed(ev({ type: 'delta', text: 'x' }));
+      if (draftSpy.length > lastLen) { times.push(h.clock.now()); lastLen = draftSpy.length; }
+      if (h.clock.pending() > 2) { times.push(-1); break; } // idle + flush no máximo
+      h.clock.advance(1);
+      if (draftSpy.length > lastLen) { times.push(h.clock.now()); lastLen = draftSpy.length; }
+    }
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    tst(`600 deltas a cada 1 ms → ${times.length} atualizações de tela (≈ 600/100), nenhuma com menos de 100 ms da anterior`,
+      !times.includes(-1) && times.length >= 5 && times.length <= 7 && gaps.every(g => g >= R.FLUSH_INTERVAL_MS));
+    tst('FLUSH_INTERVAL_MS é a constante única = 100', R.FLUSH_INTERVAL_MS === 100 && (srcRequestJs.match(/\b100\b/g) || []).length === 1);
+  }
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'a' })); h.clock.advance(10); h.xhr().feed(ev({ type: 'delta', text: 'b' }));
+    const pendingBefore = h.req._state().flushPending;
+    h.xhr().feed(ev({ type: 'done' }));
+    tst('done com flush pendente → timer cancelado e estado final no App na hora (sem esperar os 100 ms)',
+      pendingBefore === true && h.req._state().flushPending === false && h.msgs[0].text === 'ab' && h.msgs[0].streaming === false && h.drafts[h.drafts.length - 1] === null);
+    h.clock.advance(1000);
+    tst('… e o timer cancelado não mostra nada depois', h.drafts.filter(d => d === 'ab').length === 0);
+  }
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'a' })); h.clock.advance(10); h.xhr().feed(ev({ type: 'delta', text: 'b' }));
+    h.clock.advance(200);
+    tst('flush atrasado (timer de 100 ms) também roda dentro de batchedUpdates', h.drafts[h.drafts.length - 1] === 'ab' && h.outside === 0);
+  }
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'a' })); h.clock.advance(10); h.xhr().feed(ev({ type: 'delta', text: 'b' }));
+    const pend = h.req._state().flushPending;
+    h.clock.advance(R.IDLE_TIMEOUT_MS);
+    tst('timeout de inatividade com flush pendente → erro na hora, xhr abortado, AppState removido',
+      pend && h.msgs[0].text === 'TIMEOUT' && h.msgs[0].isError && h.xhrs[0].aborted && h.app.count() === 0 && h.settled === 1 && h.outside === 0);
+  }
+
+  // ── Desmontar no meio (troca de equipamento) ─────────────────────────────
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'parte 1 ' }));
+    const draftsBefore = h.drafts.length;
+    h.req.detach();
+    tst('detach → texto até aqui vai para o App na hora (streaming continua true)', h.msgs[0].text === 'parte 1 ' && h.msgs[0].streaming === true && h.commits === 1);
+    h.xhr().feed(ev({ type: 'delta', text: 'parte 2' }));
+    h.clock.advance(1000);
+    tst('depois do detach: nenhuma atualização de tela (componente desmontado)', h.drafts.length === draftsBefore);
+    tst('depois do detach: AppState continua inscrito (por requisição)', h.app.count() === 1);
+    h.app.emit('background'); h.clock.advance(10 * 60000);
+    tst('segundo plano depois do detach: timer de inatividade suspenso (10 min sem timeout)', !h.xhrs[0].aborted && !h.msgs[0].isError);
+    h.app.emit('active');
+    h.xhr().feed(ev({ type: 'delta', text: ' fim' }) + ev({ type: 'done', foundInManual: true })); h.xhr().finish(200);
+    tst('resposta completa na conversa do equipamento anterior (App), com selo',
+      h.msgs[0].text === 'parte 1 parte 2 fim' && h.msgs[0].streaming === false && h.msgs[0].source === 'Manual: X');
+    tst('ao terminar: AppState removido, sem chamar a tela desmontada', h.app.count() === 0 && h.settled === 0);
+  }
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'meio' })); h.req.detach();
+    h.app.emit('background'); h.clock.advance(5 * 60000); h.app.emit('active'); h.clock.advance(R.IDLE_TIMEOUT_MS);
+    tst('detach + segundo plano + volta sem dados por 60 s → timeout normal, erro no App', h.msgs[0].text === 'TIMEOUT' && h.msgs[0].isError && h.app.count() === 0);
+  }
+
+  // ── Retry: tentativa 1 parcial + erro de rede → só o texto da tentativa 2 ─
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'delta', text: 'tentativa 1 ' })); h.clock.advance(5);
+    h.xhr().feed(ev({ type: 'delta', text: 'ainda 1' }));
+    const pend = h.req._state().flushPending;
+    h.xhrs[0].fail();
+    tst('erro de rede com flush pendente → timer de flush cancelado; tela e App zerados', pend && !h.req._state().flushPending && h.drafts[h.drafts.length - 1] === '' && h.msgs[0].text === '' && h.msgs[0].streaming === true);
+    const draftsAtFail = h.drafts.length;
+    h.clock.advance(R.RETRY_DELAY_MS - 1);
+    tst('nada da tentativa 1 aparece durante a espera do retry', h.drafts.length === draftsAtFail && h.xhrs.length === 1);
+    h.clock.advance(1);
+    tst('retry depois de 1200 ms com o MESMO payload e o mesmo token', h.xhrs.length === 2 && h.xhrs[1].sent === 'PAYLOAD' && h.xhrs[1].headers.Authorization === 'Bearer TOKEN');
+    h.xhrs[0].feed(ev({ type: 'delta', text: 'XHR VELHO' }));
+    h.xhr().feed(ev({ type: 'delta', text: 'tentativa 2' }) + ev({ type: 'done' })); h.xhr().finish(200);
+    h.xhrs[0].finish(200);
+    tst('resultado = só a tentativa 2 (callback do XHR velho ignorado)', h.msgs[0].text === 'tentativa 2' && h.msgs[0].streaming === false && !h.drafts.some(d => d && d.includes('XHR VELHO')));
+    tst('AppState: 1 inscrição durante as 2 tentativas, removida no fim', h.app.count() === 0 && h.settled === 1);
+  }
+  {
+    const h = harness(); h.xhrs[0].fail(); h.clock.advance(R.RETRY_DELAY_MS); h.xhr().fail();
+    tst('2º erro de rede → "Network request failed" amigável, fim da requisição', h.msgs[0].text === 'ERR:Network request failed' && h.msgs[0].isError && h.settled === 1 && h.app.count() === 0);
+  }
+  {
+    const h = harness();
+    tst('AppState inscrito ao começar a requisição', h.app.count() === 1);
+    h.app.emit('background'); h.clock.advance(10 * 60000);
+    tst('segundo plano 10 min: sem timeout', !h.xhrs[0].aborted);
+    h.app.emit('active'); h.clock.advance(R.IDLE_TIMEOUT_MS - 1);
+    tst('volta: 60 s novos (não dispara em 59,999 s)', !h.xhrs[0].aborted);
+    h.xhr().feed(ev({ type: 'done' })); h.xhr().finish(200);
+    tst('fim normal (load) → AppState removido', h.app.count() === 0);
+  }
+  {
+    const h = harness(); h.xhr().responseText = '{"error":"rate_limit","used":20,"limit":20}'; h.xhr().finish(429);
+    tst('429 limite pessoal → texto DAILY, onUsage com remaining 0, AppState removido', h.msgs[0].text === 'DAILY' && h.usages[0].remaining === 0 && h.app.count() === 0);
+    const h2 = harness(); h2.xhr().finish(401);
+    tst('401 → texto AUTH, onAuthRequired 1×, AppState removido', h2.msgs[0].text === 'AUTH' && h2.auth === 1 && h2.app.count() === 0);
+  }
+
+  // ── Equivalência com a lógica da main (oráculo) ───────────────────────────
+  // Oráculo: startRequest COPIADO VERBATIM da main 0de6e6d7 (src/ChatScreen.js, antes do C1),
+  // com as dependências do componente injetadas. Processa evento a evento, como era.
+  function makeOracle({ XMLHttpRequest, API_URL, authToken, createInactivityTimer, idleTimerRef, setMessages, aiMsgId,
+    friendlyError, setLoading, scrollToBottom, takeCompleteSse, foundInManual, manual, onUsage, onAuthRequired,
+    AUTH_REQUIRED_MESSAGE, DAILY_LIMIT_MESSAGE, PROVIDER_LIMIT_MESSAGE, payload, setTimeout }) {
+    function startRequest(attempt) {
+      let firstChunk = true;
+      let doneReceived = false;
+      let lastIndex = 0;
+      // Pedaço final ainda incompleto (linha "data: {...}" cortada por um read da rede)
+      let pending = '';
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', API_URL);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('Accept', 'text/event-stream');
+      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+
+      // Timeout de INATIVIDADE: 60s sem nenhum chunk → aborta. Reinicia a cada dado
+      // recebido, permitindo respostas longas (procedimentos completos) desde que
+      // os tokens continuem fluindo. Pausado em segundo plano (listener de AppState).
+      const idle = createInactivityTimer(() => {
+        if (idleTimerRef.current === idle) idleTimerRef.current = null;
+        xhr.abort();
+        setMessages(m => m.map(msg =>
+          msg.id === aiMsgId
+            ? { ...msg, text: friendlyError({ name: 'AbortError' }), isError: true, streaming: false }
+            : msg
+        ));
+        setLoading(false);
+        scrollToBottom();
+      }, 60000);
+      idleTimerRef.current = idle;
+      const finishIdle = () => {
+        idle.stop();
+        if (idleTimerRef.current === idle) idleTimerRef.current = null;
+      };
+
+      xhr.onprogress = () => {
+        idle.arm();
+        pending += xhr.responseText.slice(lastIndex);
+        lastIndex = xhr.responseText.length;
+        const { events, rest } = takeCompleteSse(pending);
+        pending = rest;
+        for (const ev of events) {
+          if (ev.type === 'delta' && ev.text) {
+            if (firstChunk) { firstChunk = false; setLoading(false); }
+            setMessages(m => m.map(msg =>
+              msg.id === aiMsgId ? { ...msg, text: msg.text + ev.text } : msg
+            ));
+            scrollToBottom();
+          } else if (ev.type === 'done') {
+            doneReceived = true;
+            // foundInManual LOCAL — o backend (contrato legado) não sabe se houve trecho.
+            setMessages(m => m.map(msg =>
+              msg.id === aiMsgId ? {
+                ...msg, streaming: false,
+                source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral',
+                fromManual: foundInManual,
+                } : msg
+              ));
+          } else if (ev.type === 'usage') {
+            onUsage(ev.unlimited
+              ? { unlimited: true }
+              : { used: ev.used, limit: ev.limit, remaining: ev.remaining });
+          } else if (ev.type === 'error') {
+            doneReceived = true;
+            setMessages(m => m.map(msg =>
+              msg.id === aiMsgId
+                ? {
+                  ...msg,
+                  text: ev.error === 'provider_rate_limit'
+                    ? PROVIDER_LIMIT_MESSAGE
+                    : friendlyError(new Error(ev.message)),
+                  isError: true,
+                  streaming: false,
+                }
+                : msg
+            ));
+          }
+        }
+      };
+
+      xhr.onload = () => {
+        finishIdle();
+        if (xhr.status === 401) {
+          setMessages(m => m.map(msg =>
+            msg.id === aiMsgId
+              ? { ...msg, text: AUTH_REQUIRED_MESSAGE, isError: true, streaming: false }
+              : msg
+          ));
+          setLoading(false);
+          scrollToBottom();
+          onAuthRequired();
+          return;
+        }
+        if (xhr.status === 429) {
+          let response = {};
+          try { response = JSON.parse(xhr.responseText); } catch {}
+          const isPersonalLimit = response.error === 'rate_limit';
+          if (isPersonalLimit) {
+            onUsage({ used: response.used, limit: response.limit, remaining: 0 });
+          }
+          setMessages(m => m.map(msg =>
+            msg.id === aiMsgId
+              ? {
+                ...msg,
+                text: isPersonalLimit ? DAILY_LIMIT_MESSAGE : PROVIDER_LIMIT_MESSAGE,
+                isError: true,
+                streaming: false,
+              }
+              : msg
+          ));
+          setLoading(false);
+          scrollToBottom();
+          return;
+        }
+        if (!doneReceived) {
+          // Processar SSE restante não lido pelo onprogress (offset lastIndex evita duplicação)
+          // + a linha incompleta guardada em `pending`. Gemini e providers rápidos podem
+          // entregar tudo antes do onprogress disparar.
+          const { events: finalEvents } = takeCompleteSse(pending + xhr.responseText.slice(lastIndex), true);
+          pending = '';
+          lastIndex = xhr.responseText.length;
+          for (const ev of finalEvents) {
+            if (ev.type === 'delta' && ev.text) {
+              setMessages(m => m.map(msg =>
+                msg.id === aiMsgId ? { ...msg, text: msg.text + ev.text } : msg
+              ));
+            } else if (ev.type === 'done') {
+              doneReceived = true;
+              setMessages(m => m.map(msg =>
+                msg.id === aiMsgId ? {
+                  ...msg, streaming: false,
+                  source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral',
+                  fromManual: foundInManual,
+                } : msg
+              ));
+            } else if (ev.type === 'usage') {
+              onUsage(ev.unlimited
+                ? { unlimited: true }
+                : { used: ev.used, limit: ev.limit, remaining: ev.remaining });
+            } else if (ev.type === 'error') {
+              doneReceived = true;
+              setMessages(m => m.map(msg =>
+                msg.id === aiMsgId
+                  ? {
+                    ...msg,
+                    text: ev.error === 'provider_rate_limit'
+                      ? PROVIDER_LIMIT_MESSAGE
+                      : friendlyError(new Error(ev.message)),
+                    isError: true,
+                    streaming: false,
+                  }
+                  : msg
+              ));
+            }
+          }
+        }
+        if (!doneReceived) {
+          // Fallback JSON puro: backend antigo sem SSE ou resposta não-stream.
+          try {
+            const json = JSON.parse(xhr.responseText);
+            if (json.error) throw new Error(typeof json.error === 'string' ? json.error : json.error.message);
+            if (!json.content?.length) throw new Error('Resposta vazia');
+            if (json.usage) onUsage(json.usage);
+            const answer = json.content.map(b => b.text || '').join('');
+            setMessages(m => m.map(msg =>
+              msg.id === aiMsgId ? {
+                ...msg, text: answer, streaming: false,
+                source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral',
+                fromManual: foundInManual,
+              } : msg
+            ));
+          } catch (parseErr) {
+            const preview = xhr.responseText.slice(0, 300).replace(/\n/g, ' ');
+            const errMsg = /Unexpected|JSON|token/i.test(parseErr.message)
+              ? `Resposta inesperada do servidor: "${preview}"`
+              : parseErr.message;
+            setMessages(m => m.map(msg =>
+              msg.id === aiMsgId
+                ? { ...msg, text: friendlyError(new Error(errMsg)), isError: true, streaming: false }
+                : msg
+            ));
+          }
+        }
+        setLoading(false);
+        scrollToBottom();
+      };
+
+      xhr.onerror = () => {
+        finishIdle();
+        // Erro de rede: o request não chegou ao servidor → retry seguro (sem duplicar).
+        if (attempt < 2) {
+          setMessages(m => m.map(msg =>
+            msg.id === aiMsgId ? { ...msg, text: '', streaming: true } : msg
+          ));
+          setTimeout(() => startRequest(attempt + 1), 1200);
+          return;
+        }
+        setMessages(m => m.map(msg =>
+          msg.id === aiMsgId
+            ? { ...msg, text: friendlyError(new Error('Network request failed')), isError: true, streaming: false }
+            : msg
+        ));
+        setLoading(false);
+        scrollToBottom();
+      };
+
+      idle.arm();
+      xhr.send(payload);
+    }
+
+    return startRequest;
+  }
+
+  const sortKeys = o => JSON.stringify(o, Object.keys(o).sort());
+  function runOracle(chunks, status, finalText) {
+    const clock = fakeClock(), xhrs = [];
+    let msgs = [{ id: 1, role: 'ai', text: '', streaming: true }]; const usages = []; let auth = 0;
+    const start = makeOracle({
+      XMLHttpRequest: function () { return new FakeXhr(xhrs); }, API_URL: 'URL', authToken: 'TOKEN',
+      createInactivityTimer: (cb, ms) => S.createInactivityTimer(cb, ms, clock), idleTimerRef: { current: null },
+      setMessages: fn => { msgs = fn(msgs); }, aiMsgId: 1, friendlyError: friendly, setLoading: () => {}, scrollToBottom: () => {},
+      takeCompleteSse: S.takeCompleteSse, foundInManual: true, manual: { subtitle: 'X' }, onUsage: u => usages.push(u),
+      onAuthRequired: () => { auth++; }, AUTH_REQUIRED_MESSAGE: 'AUTH', DAILY_LIMIT_MESSAGE: 'DAILY', PROVIDER_LIMIT_MESSAGE: 'PROVIDER',
+      payload: 'PAYLOAD', setTimeout: clock.setTimeout,
+    });
+    start(1);
+    for (const c of chunks) xhrs[0].feed(c);
+    if (finalText !== undefined) xhrs[0].responseText += finalText;
+    xhrs[0].finish(status);
+    return { msg: sortKeys(msgs[0]), usage: JSON.stringify(usages[usages.length - 1] ?? null), auth };
+  }
+  function runNew(chunks, status, finalText) {
+    const h = harness();
+    for (const c of chunks) h.xhr().feed(c);
+    if (finalText !== undefined) h.xhr().responseText += finalText;
+    h.xhr().finish(status);
+    return { msg: sortKeys(h.msgs[0]), usage: JSON.stringify(h.usages[h.usages.length - 1] ?? null), auth: h.auth,
+      clean: h.drafts[h.drafts.length - 1] === null && h.settled === 1 && h.outside === 0 && h.app.count() === 0 };
+  }
+  {
+    let seed = 7_2026_1210; const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    const TXT = ['á', 'ção', ' ', '\n', '"aspas"', '🔥', 'SC541-01', 'passo 1.', '\\', '{json}', '—', 'ü'];
+    const genEvent = () => { const k = rnd(10);
+      if (k < 6) return { type: 'delta', text: rnd(8) === 0 ? '' : Array.from({ length: 1 + rnd(4) }, () => TXT[rnd(TXT.length)]).join('') };
+      if (k < 7) return rnd(3) === 0 ? { type: 'usage', unlimited: true } : { type: 'usage', used: rnd(30), limit: 30, remaining: rnd(30) };
+      if (k < 8) return { type: 'done', foundInManual: rnd(2) === 0 };
+      if (k < 9) return { type: 'error', error: rnd(2) ? 'provider_rate_limit' : 'provider_error', message: 'm' + rnd(9) };
+      return { type: 'ping' }; };
+    const N = 4000; let diff = 0, unclean = 0, firstDiff = null;
+    for (let n = 0; n < N; n++) {
+      const events = Array.from({ length: rnd(25) }, genEvent);
+      let body = events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
+      let status = 200;
+      const mode = rnd(20);
+      if (mode === 0) { body = '{"content":[{"text":"json puro"}],"usage":{"used":3,"limit":20,"remaining":17}}'; }
+      else if (mode === 1) { body = 'lixo sem sse'; }
+      else if (mode === 2) { status = 429; body = rnd(2) ? '{"error":"rate_limit","used":20,"limit":20}' : '{"error":"provider_rate_limit"}'; }
+      else if (mode === 3) { status = 401; }
+      else if (mode === 4) { body = body.replace(/\n+$/, ''); } // sem \n no fim
+      // cortes aleatórios (inclusive no meio da linha "data:"); parte final pode chegar só no onload
+      const cuts = [...new Set(Array.from({ length: rnd(7) }, () => rnd(body.length + 1)))].sort((a, b) => a - b);
+      const pieces = []; let prev = 0; for (const c of cuts) { pieces.push(body.slice(prev, c)); prev = c; }
+      const tail = body.slice(prev);
+      const onloadOnly = rnd(3) === 0;
+      const chunks = onloadOnly ? pieces : [...pieces, tail];
+      const finalText = onloadOnly ? tail : undefined;
+      const a = runOracle(chunks, status, finalText), b = runNew(chunks, status, finalText);
+      if (a.msg !== b.msg || a.usage !== b.usage || a.auth !== b.auth) { diff++; if (!firstDiff) firstDiff = { events, cuts, status, a, b }; }
+      if (!b.clean) unclean++;
+    }
+    tst(`equivalência com a main em ${N} sequências aleatórias (semente fixa; acento/emoji, usage, done, error, eventos após done/error, cortes no meio da linha, JSON, 401, 429): mensagem final + usage idênticos`, diff === 0);
+    if (firstDiff) console.log('    primeira diferença:', JSON.stringify(firstDiff).slice(0, 900));
+    tst(`… e em todas: rascunho limpo no fim, 1 settle, AppState removido, tudo dentro de batchedUpdates (falhas=${unclean})`, unclean === 0);
+  }
+
+  // ── Scroll: único caminho, ≤ 1 a cada 250 ms, só perto do fim ─────────────
+  {
+    const clock = fakeClock(); const calls = []; let streaming = true;
+    const sc = V.createScrollScheduler({ scrollToEnd: o => calls.push({ at: clock.now(), ...o }), animated: () => !streaming, timers: clock, now: clock.now });
+    for (let i = 0; i < 600; i++) sc.request();
+    clock.advance(0);
+    tst('600 pedidos de scroll no mesmo lote → 1 scroll, 1 timer', calls.length === 1);
+    tst('durante o stream: scroll sem animação', calls[0].animated === false);
+    calls.length = 0;
+    for (let i = 0; i < 100; i++) { sc.request(); clock.advance(10); }
+    const gaps = calls.slice(1).map((c, i) => c.at - calls[i].at);
+    tst(`pedidos a cada 10 ms por 1 s → ${calls.length} scrolls, todos ≥ 250 ms de distância`, calls.length >= 3 && calls.length <= 5 && gaps.every(g => g >= V.SCROLL_INTERVAL_MS));
+    clock.advance(1000); calls.length = 0;
+    sc.onScroll({ contentOffset: { y: 4400 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    sc.onScroll({ contentOffset: { y: 0 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    for (let i = 0; i < 50; i++) { sc.request(); clock.advance(20); }
+    tst('técnico rolou para cima → o app NÃO puxa de volta para o fim', calls.length === 0 && !sc.isNearEnd());
+    sc.request();
+    tst('… e nem agenda timer de scroll (nada pendente)', clock.pending() === 0);
+    sc.onScroll({ contentOffset: { y: 4400 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    clock.advance(1000); calls.length = 0;
+    sc.request();
+    sc.onScroll({ contentOffset: { y: 0 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    clock.advance(1000);
+    tst('scroll já agendado + técnico rola para cima antes de disparar → não puxa', calls.length === 0);
+    sc.onScroll({ contentOffset: { y: 4350 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    sc.request(); clock.advance(300);
+    tst('voltou para perto do fim (≤ 80 px) → volta a acompanhar', calls.length === 1);
+    sc.onScroll({ contentOffset: { y: 0 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    streaming = false; calls.length = 0;
+    sc.request({ force: true }); clock.advance(300);
+    tst('técnico enviou pergunta (force) → rola mesmo lá em cima; fora do stream com animação', calls.length === 1 && calls[0].animated === true);
+    sc.onScroll({ contentOffset: { y: 4400 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    sc.onScroll({ contentOffset: { y: 0 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 600 } });
+    sc.request(); sc.cancel(); clock.advance(1000);
+    tst('cancel (desmontar) → nada pendente dispara', calls.length === 1);
+  }
+
+  // ── Conferência 2: rolagem "grudada no fim" (posição do técnico ANTES de o conteúdo crescer) ─
+  {
+    const M = (y, h) => ({ contentOffset: { y }, contentSize: { height: h }, layoutMeasurement: { height: 600 } });
+    const mk = () => { const clock = fakeClock(); const calls = [];
+      const sc = V.createScrollScheduler({ scrollToEnd: o => calls.push(o), animated: () => false, timers: clock, now: clock.now });
+      return { clock, calls, sc }; };
+    {
+      const { clock, calls, sc } = mk();
+      sc.onScroll(M(4400, 5000));                 // técnico no fim
+      sc.onScroll(M(4400, 10000));                // volta do segundo plano: +5000 px num lote (RN reporta sem o técnico mexer)
+      sc.request(); clock.advance(300);
+      tst('técnico no fim + conteúdo cresce 5000 px num lote só → rola', calls.length === 1 && sc.isNearEnd());
+    }
+    {
+      const { clock, calls, sc } = mk();
+      sc.onScroll(M(4400, 5000));
+      sc.request(); clock.advance(300);           // cresce sem evento de scroll nenhum
+      tst('técnico no fim + conteúdo cresce sem onScroll → rola', calls.length === 1);
+    }
+    {
+      const { clock, calls, sc } = mk();
+      sc.onScroll(M(4400, 5000));
+      sc.onScroll(M(4100, 5000));                 // técnico rolou 300 px para cima
+      sc.request(); clock.advance(300);
+      tst('técnico rolou 300 px para cima → não rola', calls.length === 0 && !sc.isNearEnd());
+      sc.onScroll(M(4100, 10000));                // conteúdo cresce depois disso
+      sc.request(); clock.advance(300);
+      tst('… e conteúdo crescendo depois não o puxa de volta', calls.length === 0);
+      sc.onScroll(M(9350, 10000));                // técnico desce até perto do fim
+      sc.request(); clock.advance(300);
+      tst('… até ele mesmo voltar para perto do fim → volta a acompanhar', calls.length === 1);
+    }
+  }
+
+  // ── Conferência 1: onUsage só quando o LOTE traz evento usage ─────────────
+  {
+    const h = harness();
+    h.xhr().feed(ev({ type: 'usage', used: 3, limit: 20, remaining: 17 }) + ev({ type: 'delta', text: 'a' }));
+    for (let i = 0; i < 100; i++) { h.clock.advance(5); h.xhr().feed(ev({ type: 'delta', text: 'b' })); }
+    h.clock.advance(500);
+    tst('usage no 1º lote + 100 lotes só de delta → exatamente 1 onUsage', h.usages.length === 1 && h.usages[0].used === 3);
+    h.xhr().feed(ev({ type: 'usage', used: 4, limit: 20, remaining: 16 }) + ev({ type: 'done' }));
+    tst('… usage + done no fim → +1 (total 2, com o último)', h.usages.length === 2 && h.usages[1].used === 4);
+    h.xhr().finish(200);
+    tst('… e o onload sem usage novo não chama de novo', h.usages.length === 2);
+    const h2 = harness();
+    h2.xhr().feed(ev({ type: 'usage', unlimited: true }));
+    h2.xhr().responseText += ev({ type: 'delta', text: 'x' }) + ev({ type: 'done' });
+    h2.xhr().finish(200);
+    tst('usage só no onprogress + resto no onload sem usage → 1 onUsage', h2.usages.length === 1 && h2.usages[0].unlimited === true);
+  }
+
+  // ── Conferência 3: commit por id — troca de equipamento no meio + 2ª pergunta ─
+  {
+    // setMessages do App e commit do ChatScreen tirados do código-fonte real (mutação no fonte quebra o teste)
+    const appStart = srcAppJs.indexOf('  function setMessages(msgs) {');
+    const appEnd = srcAppJs.indexOf('\n  }\n', appStart) + 4;
+    const appSetMessagesSrc = srcAppJs.slice(appStart, appEnd);
+    const commitMatch = srcChatJs.match(/\n      commit: (patch => [^\n]+),\n/);
+    const bubbleLine = "setMessages(m => [...m, { id: aiMsgId, role: 'ai', text: '', streaming: true }]);";
+    tst('fonte localizado: setMessages do App (por chatKey), commit e bolha da IA do ChatScreen',
+      appStart > 0 && appSetMessagesSrc.includes('[chatKey]:') && !!commitMatch && srcChatJs.includes(bubbleLine) &&
+      srcChatJs.includes('const aiMsgId = Date.now() + 1;') && srcChatJs.includes("const userMsg = { id: Date.now(), role: 'user', text: q };"));
+    const makeAppSetMessages = new Function('setAllMessages', 'chatKey', appSetMessagesSrc + '\nreturn setMessages;');
+    const makeCommit = new Function('setMessages', 'aiMsgId', 'return ' + commitMatch[1] + ';');
+
+    function scenario(rng, order) {
+      let all = {};
+      const setAll = f => { all = typeof f === 'function' ? f(all) : f; };
+      const clock = fakeClock(); const xhrs = []; const app = fakeAppState();
+      const reqs = [];
+      // Simula o send() do ChatScreen montado para o equipamento chatKey (render atual do App)
+      const send = (chatKey, q) => {
+        const setMessages = makeAppSetMessages(setAll, chatKey);
+        const messages = all[chatKey] || [];
+        const userMsg = { id: clock.now(), role: 'user', text: q };
+        setMessages([...messages, userMsg]);
+        const aiMsgId = clock.now() + 1;
+        setMessages(m => [...m, { id: aiMsgId, role: 'ai', text: '', streaming: true }]);
+        const req = R.createChatRequest({ url: 'U', payload: q, authToken: 'T', texts: TEXTS, friendlyError: friendly, grounding: GROUND,
+          commit: makeCommit(setMessages, aiMsgId), showDraft: () => {}, onFirstText: () => {}, onUsage: () => {},
+          onAuthRequired: () => {}, onSettled: () => {}, onTextShown: () => {},
+          env: { createXhr: () => new FakeXhr(xhrs), setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, now: clock.now,
+            appState: app, batchedUpdates: fn => fn() } });
+        req.start();
+        const r = { req, xhr: xhrs[xhrs.length - 1], parts: [], done: false };
+        reqs.push(r); return r;
+      };
+      const step = (r, n) => { for (let i = 0; i < n && !r.done; i++) {
+        const t = `${r.xhr.sent}-p${r.parts.length} é🔥 `; r.parts.push(t); r.xhr.feed(ev({ type: 'delta', text: t })); clock.advance(1 + Math.floor(rng() * 150)); } };
+      const end = r => { r.xhr.feed(ev({ type: 'done' })); r.xhr.finish(200); r.done = true; };
+
+      clock.advance(1000);
+      const r1 = send('A', 'q1');                 // pergunta 1 no equipamento A
+      step(r1, 1 + Math.floor(rng() * 5));
+      r1.req.detach();                            // troca para B (ChatScreen de A desmonta)
+      step(r1, Math.floor(rng() * 5));
+      // volta para A (ChatScreen novo) e manda a pergunta 2 antes de a 1 terminar
+      clock.advance(2000);
+      const r2 = send('A', 'q2');
+      for (let k = 0; k < 20; k++) step(rng() < 0.5 ? r1 : r2, 1 + Math.floor(rng() * 3));
+      if (order === 0) { end(r2); step(r1, 2); end(r1); } else { end(r1); step(r2, 2); end(r2); }
+      const A = all.A || [];
+      const ok = JSON.stringify(Object.keys(all)) === '["A"]' && A.length === 4 &&
+        A[0].role === 'user' && A[0].text === 'q1' &&
+        A[1].role === 'ai' && A[1].text === r1.parts.join('') && A[1].streaming === false && A[1].source === 'Manual: X' &&
+        A[2].role === 'user' && A[2].text === 'q2' &&
+        A[3].role === 'ai' && A[3].text === r2.parts.join('') && A[3].streaming === false && A[3].source === 'Manual: X' &&
+        A[1].id !== A[3].id && app.count() === 0;
+      return { ok, A };
+    }
+    let seed = 3_2026_1210; const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    let bad = 0, firstBad = null;
+    for (let i = 0; i < 400; i++) { const r = scenario(rng, i % 2); if (!r.ok) { bad++; if (!firstBad) firstBad = r.A; } }
+    if (firstBad) console.log('    primeira falha:', JSON.stringify(firstBad).slice(0, 600));
+    tst(`troca de equipamento no meio + volta + 2ª pergunta antes da 1ª terminar (400 intercalações, as 2 ordens de término) → 2 respostas completas, cada uma na sua bolha, na ordem, B intocado (falhas=${bad})`, bad === 0);
+  }
+
+  // ── Bolhas: durante o stream só a bolha em andamento recebe props novas ──
+  {
+    const manual = { id: 'm', label: 'L', brand: 'hp' };
+    const ctx = { manual, favorites: [], copiedMessageId: null, onCopy: () => {}, onDelete: () => {}, onToggleFavorite: () => {} };
+    let app = [
+      { id: 'u1', role: 'user', text: 'q1' }, { id: 'a1', role: 'ai', text: 'r1', streaming: false },
+      { id: 'u2', role: 'user', text: '13.B2.D2' }, { id: 'c2', role: 'errorCode', entries: [{ code: '13.B2.D2', serviceKey: 'cpmd', text: 't' }] },
+      { id: 'a2', role: 'ai', text: '', streaming: true },
+    ];
+    const propsOf = (messages, draft) => { const shown = V.withDraft(messages, draft);
+      return Object.fromEntries(shown.map((it, i) => [it.id, V.messageItemProps(it, i, messages, ctx)])); };
+    const p1 = propsOf(app, { id: 'a2', text: 'parte 1' });
+    const p2 = propsOf(app, { id: 'a2', text: 'parte 1 parte 2' });
+    const changed = Object.keys(p1).filter(id => !V.shallowEqualProps(p1[id], p2[id]));
+    tst('flush do rascunho → só a bolha em andamento muda de props (card de código e bolhas antigas iguais)', JSON.stringify(changed) === '["a2"]');
+    tst('withDraft mantém a mesma referência das outras mensagens', V.withDraft(app, { id: 'a2', text: 'x' }).filter(m => m.id !== 'a2').every((m, i) => m === app.filter(x => x.id !== 'a2')[i]));
+    tst('sem rascunho → withDraft devolve o próprio array (nenhuma cópia)', V.withDraft(app, null) === app);
+    const before = propsOf(app, { id: 'a2', text: 'fim' });
+    app = app.map(m => (m.id === 'a2' ? { ...m, text: 'fim', streaming: false, source: 'Manual: L', fromManual: true } : m));
+    const after = propsOf(app, null);
+    const changedFinal = Object.keys(before).filter(id => !V.shallowEqualProps(before[id], after[id]));
+    tst('commit final → mudam só a bolha da IA e o card de código anterior (estrela de favorito)', JSON.stringify(changedFinal.sort()) === '["a2","c2"]');
+    tst('bolha de texto não recebe favoritos/answer (não re-renderiza quando favoritos mudam)', after.a1.favorites === undefined && after.a1.answer === undefined && after.c2.favorites === ctx.favorites);
+  }
+
+  // ── ChatScreen ligado ao controlador (estático) ──────────────────────────
+  {
+    tst('MessageItem é React.memo e a lista usa messageItemProps(item, index, messages, bubbleCtx)',
+      srcChatJs.includes('const MessageItem = memo(function MessageItem(') && srcChatJs.includes('<MessageItem key={item.id} {...messageItemProps(item, index, messages, bubbleCtx)} />'));
+    tst('callbacks da bolha estáveis (useCallback) e props do App via ref',
+      /const copyMessage = useCallback\(/.test(srcChatJs) && /const confirmDeleteMessage = useCallback\(/.test(srcChatJs) &&
+      /const toggleFavorite = useCallback\(/.test(srcChatJs) && srcChatJs.includes('propsRef.current = { onDeleteMessage, onToggleFavorite };') &&
+      srcChatJs.includes('onCopy: copyMessage, onDelete: confirmDeleteMessage, onToggleFavorite: toggleFavorite'));
+    tst('texto em andamento é estado local; App só recebe commit (setMessages por id)',
+      srcChatJs.includes('const [draft, setDraft] = useState(null);') && srcChatJs.includes('const shown = withDraft(messages, draft);') &&
+      srcChatJs.includes('commit: patch => setMessages(m => m.map(msg => (msg.id === aiMsgId ? patch(msg) : msg))),'));
+    tst('scroll por um único caminho: 1 só scrollToEnd no ChatScreen (o do agendador); onContentSizeChange e teclado passam por ele',
+      (srcChatJs.match(/scrollToEnd\(/g) || []).length === 1 && srcChatJs.includes('onContentSizeChange={() => scrollRef.current.request()}') &&
+      srcChatJs.includes("Keyboard.addListener('keyboardDidShow', () => {\n      scrollRef.current.request({ force: true });"));
+    tst('sem animação durante o stream; onScroll alimenta "perto do fim"',
+      srcChatJs.includes('animated: () => !requestRef.current,') && srcChatJs.includes('onScroll={e => scrollRef.current.onScroll(e.nativeEvent)}'));
+    tst('batchedUpdates do react-native injetado no controlador',
+      srcChatJs.includes('unstable_batchedUpdates,\n} from \'react-native\';') && srcChatJs.includes('batchedUpdates: unstable_batchedUpdates,'));
+    tst('desmontar → detach (resposta continua para o equipamento anterior) e scroll cancelado',
+      srcChatJs.includes('requestRef.current?.detach();') && srcChatJs.includes('scrollRef.current.cancel();'));
+    tst('controlador sem React Native (testável em Node)', !/from 'react-native'|from "react-native"|require\('react-native'\)/.test(srcRequestJs) && !/react-native/.test(readFileSync(resolve(ROOT, 'src/chatView.js'), 'utf8')));
+  }
 }
 
 // ── Resumo ────────────────────────────────────────────────────────────────────
