@@ -1091,6 +1091,45 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
 
   // capChunk mantém o corte de 2400 + "…"
   t('capChunk corta em 2400 chars com "…"', P.capChunk('x'.repeat(3000)).length === 2401 && P.capChunk('x'.repeat(3000)).endsWith('…'));
+
+  // Brevidade: não localizado curto e sem códigos alternativos
+  {
+    const cnf = run('SC999-77', KEYS.mp2555Series, TANGENTIAL, [true]).prompt;
+    t('código não localizado: prompt pede no máximo 3 linhas', cnf.includes('Responda em no máximo 3 linhas, sem nada além disso.'));
+    t('código não localizado: proíbe códigos alternativos e famílias', cnf.includes('NÃO sugira códigos alternativos nem liste famílias de códigos'));
+    const nf = run('receita de bolo de chocolate', KEYS.E52645, TANGENTIAL, [false, false, false]).prompt;
+    t('assunto não localizado: resposta curta (~8 linhas), sem porcentagens/páginas/menus',
+      nf.includes('Resposta curta: até cerca de 8 linhas.') && nf.includes('porcentagens, páginas, caminhos de menu'));
+  }
+}
+
+// ── Prompts por equipamento (src/data.js): curtos e com a ação do público certo ─
+console.log('\n[data.js prompts] sem pedido de resposta longa; ação por público conforme o modo');
+{
+  const D = await import('../src/data.js');
+  const t = (label, ok) => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}`); if (ok) pass++; else fail++; };
+  const LONG = ['nao resuma demais', 'TODAS as informacoes', 'completa o suficiente', 'procedimentos completos', 'detalhes tecnicos'];
+  const TECH_AUD = 'use somente a acao cujo titulo inclui onsite technicians; nao repita a acao para clientes (customers) nem a exclusiva de call center.';
+  const USER_AUD = 'use somente a acao para clientes (customers) e, se ela nao resolver, diga para chamar o tecnico; nao passe a acao de tecnicos nem de call center.';
+  const manuals = D.ALL_MANUALS.filter(m => m.prompts);
+  t(`${manuals.length} equipamentos com prompts (esperado 7)`, manuals.length === 7);
+  for (const m of manuals) {
+    const { user, tech } = m.prompts;
+    t(`${m.id}: nenhum pedido de resposta longa (user e tech)`, LONG.every(w => !user.includes(w) && !tech.includes(w)));
+    t(`${m.id}: tech curto e direto, 1ª linha = código + descrição, procedimento completo`,
+      tech.includes('responda de forma curta e direta, so o que foi perguntado.') &&
+      tech.includes('a primeira linha e o codigo e a descricao do manual') && tech.includes('O procedimento do manual vai completo, sem enfeite.'));
+    t(`${m.id}: tech usa só a ação para onsite technicians`, tech.includes(TECH_AUD) && !tech.includes(USER_AUD));
+    t(`${m.id}: user curto e só a ação para clientes + quando chamar o técnico`,
+      user.includes('curta e direta, so o que foi perguntado.') && user.includes(USER_AUD) && !user.includes(TECH_AUD));
+    if (m.brand === 'ricoh') {
+      t(`${m.id}: tech Ricoh inclui recuperação e ajustes após o reparo (SPs)`,
+        tech.includes('verificacao de recuperacao e ajustes apos o reparo (SPs) quando os trechos trouxerem'));
+    }
+    t(`${m.id}: mantém "nao invente" e consulta ao manual`,
+      /NUNCA invente/.test(tech) && /Nao invente informacoes/.test(user) && tech.includes('service manual fisico'));
+  }
+  t('USER_MODES.tech.promptSuffix sem "completos" (não usado hoje, alinhado)', !D.USER_MODES.tech.promptSuffix.includes('complet'));
 }
 
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);

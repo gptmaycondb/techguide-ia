@@ -794,6 +794,59 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   check('trecho cortado com "…" não é completado', fi.includes('Trechos que terminam em "…" estão incompletos') && fi.includes('Não complete de memória'), true);
   check('não exige mais as 5 seções fixas', !fi.includes('com seções (Defeito, Causas'), true);
   check('FORMAT_INSTRUCTION aplicado a todo systemPrompt', srcServer.includes('systemPrompt += FORMAT_INSTRUCTION;'), true);
+
+  // Brevidade e proibições novas (roteiro "antes": respostas enormes e invenção)
+  const RULES = {
+    'só o que foi perguntado, curto e direto': 'Responda só o que foi perguntado, de forma curta e direta',
+    'sem introdução': 'Sem introdução (ex.: "Como técnico especialista..."',
+    'sem resumo no fim': 'sem resumo no fim',
+    'sem oferecer ajuda extra': 'sem oferecer ajuda extra',
+    'sem pedir mais dados (exceto conferir o código)': 'sem pedir mais dados ao usuário (exceto pedir para conferir o código digitado)',
+    'sem caixas desenhadas': 'Não use caixas desenhadas com caracteres',
+    'sem emojis/checklists/fluxogramas': 'emojis, checklists, fluxogramas',
+    'sem tabelas de severidade/frequência/eficácia': 'tabelas de severidade, frequência ou eficácia',
+    'sem "possíveis interpretações"': 'seções de "possíveis interpretações"',
+    'sem repetir informação': 'Não repita a mesma informação',
+    'código encontrado: 1ª linha = código + descrição': 'a primeira linha é o código e a descrição do manual',
+    'procedimento do manual vai completo': 'O procedimento do manual vai completo',
+    'sem procedimento: até ~8 linhas': 'resposta curta, de até cerca de 8 linhas',
+    'não localizado: no máximo 3 linhas': 'Código não localizado: no máximo 3 linhas',
+    'proibido: porcentagens/estatísticas': 'porcentagens e estatísticas',
+    'proibido: números de página': 'números de página',
+    'proibido: caminhos de menu': 'caminhos de menu',
+    'proibido: faixas de SP': 'faixas de SP (ex.: "SP3-7xx")',
+    'proibido: códigos alternativos': 'códigos alternativos (ex.: "pode ser o código X")',
+    'proibido: tabelas de famílias de códigos': 'tabelas ou listas de famílias de códigos',
+    'citação exata com o nome da peça/função do trecho': 'Ao citar part number, SP, código ou caminho de menu dos trechos, copie exatamente como está, junto com o nome da peça ou função que aparece com ele no trecho. Nunca associe um número a outra peça ou função.',
+    'responde só à última mensagem; histórico só contexto': 'Responda somente à última mensagem do usuário; use o histórico apenas como contexto.',
+    'seção de recuperação e ajustes pós-reparo (SPs)': 'verificação de recuperação e ajustes após o reparo (SPs)',
+    'não preenche seção com suposições': 'não preencha seção com suposições.',
+  };
+  for (const [label, text] of Object.entries(RULES)) check(`regra: ${label}`, fi.includes(text), true);
+  check('não incentiva mais tabelas ("Use tabelas onde couber")', fi.includes('Use tabelas onde couber'), false);
+  check('FORMAT_INSTRUCTION somado antes de escolher o provider',
+    srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') > 0 &&
+    srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') < srcServer.indexOf("if (provider === 'claude' || provider === 'claude-opus')"), true);
+
+  // Corpo HTTP real dos dois providers leva todas as regras (sem rede: fetch capturado)
+  const sys = 'PROMPT DO EQUIPAMENTO' + fi;
+  const cap = {};
+  const grab = name => async (url, init) => { cap[name] = JSON.parse(init.body); throw new Error('captured-no-network'); };
+  const { default: Anthropic } = await import(resolve(BACKEND_ROOT, 'node_modules/@anthropic-ai/sdk/index.mjs'));
+  const claudeFI = new Anthropic({ apiKey: 'fake-key-for-local-validation', fetch: grab('claude'), maxRetries: 0 });
+  try { await claudeFI.messages.stream(buildClaudeParams(sys, [{ role: 'user', content: 'oi' }], 3072)).finalMessage(); } catch {}
+  const realFetchFI = globalThis.fetch;
+  globalThis.fetch = grab('gemini');
+  try {
+    const ai = new GoogleGenAI({ apiKey: 'fake-key-for-local-validation' });
+    const s = await ai.chats.create({ model: 'gemini-2.5-flash', config: buildGeminiConfig(sys), history: [] }).sendMessageStream({ message: 'oi' });
+    for await (const _ of s) { /* noop */ }
+  } catch {} finally { globalThis.fetch = realFetchFI; }
+  const claudeSys = String(cap.claude?.system || '');
+  const geminiSys = JSON.stringify(cap.gemini?.systemInstruction || '');
+  const missing = prov => Object.values(RULES).filter(r => !(prov === 'claude' ? claudeSys.includes(r) : geminiSys.includes(JSON.stringify(r).slice(1, -1))));
+  check('Claude: corpo HTTP tem todas as regras novas', missing('claude').join(' | '), '');
+  check('Gemini: corpo HTTP tem todas as regras novas', missing('gemini').join(' | '), '');
 }
 
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);

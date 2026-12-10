@@ -271,16 +271,29 @@ const requireUsage = createUsageLimit({
 });
 
 // ── Instrução de formato universal (todos os providers) ───────────────────────
-// Regras de fidelidade: seções só quando os trechos sustentam; Complemento só para
-// conselho geral (nunca números específicos); trecho cortado não é completado de memória.
+// Brevidade: só o que foi perguntado, sem enfeite; não localizado em até 3 linhas.
+// Fidelidade: seções só quando os trechos sustentam; Complemento só para conselho geral
+// (nunca números, páginas, menus, faixas de SP, códigos alternativos ou estatísticas);
+// trecho cortado não é completado de memória.
 const FORMAT_INSTRUCTION = [
   '',
   '',
-  'FORMATO E FIDELIDADE AOS TRECHOS:',
-  '- Estruture em markdown usando apenas as seções que os trechos sustentam, entre: Defeito, Causas, Solução passo a passo, Recuperação, SPs/Peças. Omita as seções sem conteúdo nos trechos; não preencha seção com suposições. Use tabelas onde couber.',
+  'TAMANHO E ESTILO:',
+  '- Responda só o que foi perguntado, de forma curta e direta, em português do Brasil.',
+  '- Responda somente à última mensagem do usuário; use o histórico apenas como contexto.',
+  '- Sem introdução (ex.: "Como técnico especialista..."), sem resumo no fim, sem oferecer ajuda extra e sem pedir mais dados ao usuário (exceto pedir para conferir o código digitado).',
+  '- Não use caixas desenhadas com caracteres, emojis, checklists, fluxogramas, tabelas de severidade, frequência ou eficácia, nem seções de "possíveis interpretações". Não repita a mesma informação.',
+  '- Código encontrado nos trechos: a primeira linha é o código e a descrição do manual. Depois, só as seções que os trechos sustentam (causas, solução em passos numerados, peças e, quando os trechos trouxerem, verificação de recuperação e ajustes após o reparo (SPs)). O procedimento do manual vai completo; o que não entra é enfeite.',
+  '- Pergunta sem procedimento nos trechos: resposta curta, de até cerca de 8 linhas.',
+  '- Código não localizado: no máximo 3 linhas — diga que não consta nos manuais deste equipamento, peça para conferir a digitação exatamente como aparece no painel e sugira consultar o service manual físico. Nada além disso.',
+  '',
+  'FIDELIDADE AOS TRECHOS:',
+  '- Use apenas as seções que os trechos sustentam. Omita as seções sem conteúdo nos trechos; não preencha seção com suposições.',
   '- SPs (Service Programs) existem apenas em equipamentos Ricoh. Equipamentos HP não usam SP: se pedirem SP num equipamento HP, diga que não se aplica.',
-  '- Marque explicitamente como (Complemento) qualquer informação que não esteja nos trechos. O Complemento só pode ser conselho geral (ex.: verificar conectores, reiniciar o equipamento).',
+  '- Marque explicitamente como (Complemento) qualquer informação que não esteja nos trechos. O Complemento só pode ser conselho geral e curto (ex.: verificar conectores, reiniciar o equipamento).',
   '- É PROIBIDO dar, mesmo como (Complemento), números específicos que não estejam nos trechos: part numbers, números ou valores de SP, valores elétricos ou de ajuste (tensão, resistência, corrente, temperatura) e códigos de erro. Nesses casos escreva: "Esse número não consta no manual deste equipamento."',
+  '- Ao citar part number, SP, código ou caminho de menu dos trechos, copie exatamente como está, junto com o nome da peça ou função que aparece com ele no trecho. Nunca associe um número a outra peça ou função.',
+  '- Também é PROIBIDO, se não estiver nos trechos: porcentagens e estatísticas (ex.: "resolve 60% dos casos"), números de página, caminhos de menu, faixas de SP (ex.: "SP3-7xx"), códigos alternativos (ex.: "pode ser o código X") e tabelas ou listas de famílias de códigos.',
   '- Trechos que terminam em "…" estão incompletos: apresente só o que está escrito e informe que o restante deve ser consultado no manual. Não complete de memória.',
 ].join('\n');
 
