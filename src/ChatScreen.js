@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, memo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
-  Linking, KeyboardAvoidingView, Platform, Alert, AppState,
+  Linking, KeyboardAvoidingView, Platform, Alert, AppState, unstable_batchedUpdates,
 } from 'react-native';
 import { searchManual, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
@@ -18,7 +18,8 @@ import { favoriteId, isFavorite, textHash } from './favorites';
 import { getErrorFamily } from './errorFamilies';
 import { canSaveCodeFavorite, createCodeFavorite } from './codeFavorites';
 import { getValidToken } from './auth';
-import { takeCompleteSse, createInactivityTimer } from './sseStream';
+import { createChatRequest } from './chatRequest';
+import { createScrollScheduler, withDraft, messageItemProps } from './chatView';
 import * as Clipboard from 'expo-clipboard';
 
 const AUTH_REQUIRED_MESSAGE = 'Sessão expirada, faça login novamente.';
@@ -82,6 +83,91 @@ export function getMessageCopyText(message) {
   return message.text || '';
 }
 
+function extractLinks(text) {
+  const links = [];
+  const mdRe = /\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g;
+  const plainRe = /https?:\/\/[^\s\])"]+/g;
+  let m;
+  while ((m = mdRe.exec(text)) !== null) links.push({ label: m[1], url: m[2] });
+  const stripped = text.replace(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g, '');
+  while ((m = plainRe.exec(stripped)) !== null) links.push({ label: m[0], url: m[0] });
+  return links;
+}
+
+function sourceLabel(serviceKey) {
+  if (serviceKey.includes('cpmd')) return 'Manual (CPMD)';
+  if (serviceKey.includes('service')) return 'Service Manual';
+  return 'Manual';
+}
+
+function MessageActions({ item, copied, onCopy, onDelete }) {
+  const hasText = Boolean(getMessageCopyText(item).trim());
+  return <View style={styles.messageActions}>
+    {hasText && <TouchableOpacity style={styles.messageAction} onPress={() => onCopy(item)} activeOpacity={0.75}>
+      <Text style={styles.messageActionText}>{copied ? 'Copiado' : 'Copiar'}</Text>
+    </TouchableOpacity>}
+    <TouchableOpacity style={[styles.messageAction, styles.deleteMessageAction]} onPress={() => onDelete(item.id)} activeOpacity={0.75}>
+      <Text style={[styles.messageActionText, styles.deleteMessageActionText]}>Apagar</Text>
+    </TouchableOpacity>
+  </View>;
+}
+
+// Bolha da conversa. React.memo: durante o stream só a bolha em andamento recebe props
+// novas (src/chatView.js → withDraft/messageItemProps); as outras não re-renderizam.
+const MessageItem = memo(function MessageItem({ item, manual, copied, onCopy, onDelete, answer, favorites, onToggleFavorite }) {
+  if (item.role === 'errorCode') {
+    const entries = [...new Map(item.entries.map(entry => [entry.code, entry])).values()];
+    const canFavorite = canSaveCodeFavorite(entries, answer);
+    return <View style={styles.codeGroup}>
+      {entries.map(entry => {
+        const id = favoriteId('code', `${entry.code}:${entry.serviceKey}:${textHash(entry.text)}`);
+        const family = item.savedCard?.family ?? getErrorFamily(entry.code, manual.id);
+        const modelLabel = item.savedCard?.modelLabel || manual.label;
+        const modelColor = item.savedCard?.modelColor || manual.color || C.accent;
+        const source = item.savedCard?.source || sourceLabel(entry.serviceKey);
+        const favorite = canFavorite ? createCodeFavorite({ entry, answer, manual, family, source }) : null;
+        return <SurfaceCard key={id} style={styles.codeCard}>
+          <View style={styles.codeHead}><View style={{ flex: 1 }}><Text style={styles.codeValue}>{entry.code}</Text><View style={styles.codeTags}>{family && <Text style={styles.codeFamily}>{family}</Text>}<Text style={[styles.codeModel, { color: modelColor, borderColor: modelColor + '80' }]}>{modelLabel}</Text><Text style={styles.codeSource}>{source}</Text></View></View>{canFavorite && <IconButton icon={isFavorite(favorites, favorite.id) ? '★' : '☆'} onPress={() => onToggleFavorite(favorite)} style={styles.codeStar} iconStyle={isFavorite(favorites, favorite.id) ? styles.codeStarFilled : styles.codeStarOutline} />}</View>
+        </SurfaceCard>;
+      })}
+      <MessageActions item={item} copied={copied} onCopy={onCopy} onDelete={onDelete} />
+    </View>;
+  }
+  const isUser = item.role === 'user';
+  return (
+    <View style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowAi]}>
+      <View style={[styles.avatar, isUser ? styles.avatarUser : styles.avatarAi]}>
+        <Text style={[styles.avatarText, { color: isUser ? C.accent : C.accent2 }]}>{isUser ? 'EU' : (manual.brand === 'ricoh' ? 'RC' : 'HP')}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <View style={[styles.bubble,
+          isUser ? styles.bubbleUser : styles.bubbleAi,
+          item.isError && { backgroundColor: C.dangerSurface, borderColor: C.dangerBorder },
+          item.offline && { backgroundColor: C.offlineSurface, borderColor: C.offlineBorder },
+        ]}>
+          <Text
+            selectable
+            style={[styles.bubbleText, item.isError && { color: C.error }]}
+          >
+            {item.streaming ? item.text + '▌' : item.text}
+          </Text>
+          {!isUser && !item.isError && !item.streaming && extractLinks(item.text).map((lnk, i) => (
+            <TouchableOpacity key={i} style={styles.linkBtn} onPress={() => Linking.openURL(lnk.url)}>
+              <Text style={styles.linkBtnText} numberOfLines={1}>🔗 {lnk.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {item.source && (
+          <Text style={[styles.source, !item.fromManual && { color: C.alert }]}>
+            {item.fromManual ? '● ' : '⚠ '}{item.source}
+          </Text>
+        )}
+        <MessageActions item={item} copied={copied} onCopy={onCopy} onDelete={onDelete} />
+      </View>
+    </View>
+  );
+});
+
 export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, onQuestionSent, messages, setMessages, provider = DEFAULT_PROVIDER, favorites = [], onToggleFavorite = () => {}, onDeleteMessage = () => {}, usage = null, onUsage = () => {}, onAuthRequired = () => {}, tourTarget, onTourTargetLayout }) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -89,8 +175,23 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const copyFeedbackTimerRef = useRef(null);
-  // Timer de inatividade da requisição em andamento (null quando não há nenhuma)
-  const idleTimerRef = useRef(null);
+  // Texto da resposta em andamento: estado LOCAL (o App só recebe início, usage e final)
+  const [draft, setDraft] = useState(null);
+  // Requisição em andamento (src/chatRequest.js); null quando não há nenhuma
+  const requestRef = useRef(null);
+  // Único caminho de scroll automático: ≤ 1 a cada 250 ms, só perto do fim, sem animação no stream
+  const scrollRef = useRef(null);
+  if (!scrollRef.current) {
+    scrollRef.current = createScrollScheduler({
+      scrollToEnd: opts => listRef.current?.scrollToEnd(opts),
+      animated: () => !requestRef.current,
+      timers: { setTimeout, clearTimeout },
+      now: () => Date.now(),
+    });
+  }
+  // Callbacks do App mudam a cada render dele; a bolha recebe wrappers estáveis
+  const propsRef = useRef({});
+  propsRef.current = { onDeleteMessage, onToggleFavorite };
 
   // searchKeys derivado do manual — estável durante a vida do componente (key={chatKey})
   const primaryKey = MANUAL_INDEX_MAP[manual.id] || manual.indexKey || 'e52645_guia';
@@ -104,15 +205,14 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
 
   useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
 
-  // Segundo plano: pausa o timeout de inatividade da requisição em andamento e, ao voltar,
-  // dá 60 s novos. Sem isso o timer congelado disparava ao voltar e abortava a resposta.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      const idle = idleTimerRef.current;
-      if (!idle) return;
-      if (state === 'active') idle.resume(); else idle.suspend();
-    });
-    return () => sub.remove();
+  // Desmontou no meio de uma resposta (troca de equipamento): o texto até aqui vai para o App
+  // e a requisição continua; o resultado final cai na conversa do equipamento anterior.
+  // O AppState é por requisição (src/chatRequest.js), então o timeout de inatividade continua
+  // pausando em segundo plano mesmo depois de desmontar.
+  useEffect(() => () => {
+    requestRef.current?.detach();
+    requestRef.current = null;
+    scrollRef.current.cancel();
   }, []);
 
   // Pré-carrega embeddings do manual atual; libera ao desmontar (manual trocado via key={})
@@ -130,12 +230,13 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => {
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 200);
+      scrollRef.current.request({ force: true });
     });
     return () => show.remove();
   }, []);
 
-  const scrollToBottom = () => setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 150);
+  // Técnico acabou de agir (enviou/recebeu algo pedido por ele): rola para o fim
+  const scrollToBottom = () => scrollRef.current.request({ force: true });
 
   function reportSearchTarget() {
     requestAnimationFrame(() => inputRef.current?.measureInWindow?.((x, y, width, height) => {
@@ -147,15 +248,17 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     if (tourTarget === 'search') reportSearchTarget();
   }, [tourTarget]);
 
-  function confirmDeleteMessage(messageId) {
+  const confirmDeleteMessage = useCallback((messageId) => {
     Alert.alert(
       'Apagar mensagem',
       'Esta mensagem será removida da conversa. Esta ação não pode ser desfeita.',
-      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Apagar', style: 'destructive', onPress: () => onDeleteMessage(messageId) }]
+      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Apagar', style: 'destructive', onPress: () => propsRef.current.onDeleteMessage(messageId) }]
     );
-  }
+  }, []);
 
-  async function copyMessage(message) {
+  const toggleFavorite = useCallback(favorite => propsRef.current.onToggleFavorite(favorite), []);
+
+  const copyMessage = useCallback(async (message) => {
     const text = getMessageCopyText(message).trim();
     if (!text) return;
     try {
@@ -166,7 +269,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     } catch {
       Alert.alert('Copiar mensagem', 'Nao foi possivel copiar esta mensagem.');
     }
-  }
+  }, []);
 
   async function send(question) {
     const q = (question || input).trim();
@@ -246,300 +349,39 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       provider,
     });
 
-    // Em erro de REDE (não do servidor), tenta de novo 1x: ao voltar do segundo
-    // plano no Android a 1ª conexão costuma estar "stale" e falha; a 2ª funciona.
-    function startRequest(attempt) {
-      let firstChunk = true;
-      let doneReceived = false;
-      let lastIndex = 0;
-      // Pedaço final ainda incompleto (linha "data: {...}" cortada por um read da rede)
-      let pending = '';
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', API_URL);
-      xhr.setRequestHeader('Content-Type', 'application/json');
-      xhr.setRequestHeader('Accept', 'text/event-stream');
-      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
-
-      // Timeout de INATIVIDADE: 60s sem nenhum chunk → aborta. Reinicia a cada dado
-      // recebido, permitindo respostas longas (procedimentos completos) desde que
-      // os tokens continuem fluindo. Pausado em segundo plano (listener de AppState).
-      const idle = createInactivityTimer(() => {
-        if (idleTimerRef.current === idle) idleTimerRef.current = null;
-        xhr.abort();
-        setMessages(m => m.map(msg =>
-          msg.id === aiMsgId
-            ? { ...msg, text: friendlyError({ name: 'AbortError' }), isError: true, streaming: false }
-            : msg
-        ));
+    // Em erro de REDE (não do servidor), tenta de novo 1x com o MESMO payload/requestId:
+    // ao voltar do segundo plano no Android a 1ª conexão costuma estar "stale".
+    // Toda a leitura do stream (lotes, flush, timeout, AppState, retry) está em src/chatRequest.js.
+    const request = createChatRequest({
+      url: API_URL,
+      payload,
+      authToken,
+      texts: { auth: AUTH_REQUIRED_MESSAGE, daily: DAILY_LIMIT_MESSAGE, provider: PROVIDER_LIMIT_MESSAGE },
+      friendlyError,
+      // foundInManual LOCAL — o backend (contrato legado) não sabe se houve trecho.
+      grounding: { source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral', fromManual: foundInManual },
+      commit: patch => setMessages(m => m.map(msg => (msg.id === aiMsgId ? patch(msg) : msg))),
+      showDraft: text => setDraft(text === null ? null : { id: aiMsgId, text }),
+      onFirstText: () => setLoading(false),
+      onUsage,
+      onAuthRequired,
+      onSettled: () => {
+        if (requestRef.current === request) requestRef.current = null;
         setLoading(false);
-        scrollToBottom();
-      }, 60000);
-      idleTimerRef.current = idle;
-      const finishIdle = () => {
-        idle.stop();
-        if (idleTimerRef.current === idle) idleTimerRef.current = null;
-      };
-
-      xhr.onprogress = () => {
-        idle.arm();
-        pending += xhr.responseText.slice(lastIndex);
-        lastIndex = xhr.responseText.length;
-        const { events, rest } = takeCompleteSse(pending);
-        pending = rest;
-        for (const ev of events) {
-          if (ev.type === 'delta' && ev.text) {
-            if (firstChunk) { firstChunk = false; setLoading(false); }
-            setMessages(m => m.map(msg =>
-              msg.id === aiMsgId ? { ...msg, text: msg.text + ev.text } : msg
-            ));
-            scrollToBottom();
-          } else if (ev.type === 'done') {
-            doneReceived = true;
-            // foundInManual LOCAL — o backend (contrato legado) não sabe se houve trecho.
-            setMessages(m => m.map(msg =>
-              msg.id === aiMsgId ? {
-                ...msg, streaming: false,
-                source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral',
-                fromManual: foundInManual,
-                } : msg
-              ));
-          } else if (ev.type === 'usage') {
-            onUsage(ev.unlimited
-              ? { unlimited: true }
-              : { used: ev.used, limit: ev.limit, remaining: ev.remaining });
-          } else if (ev.type === 'error') {
-            doneReceived = true;
-            setMessages(m => m.map(msg =>
-              msg.id === aiMsgId
-                ? {
-                  ...msg,
-                  text: ev.error === 'provider_rate_limit'
-                    ? PROVIDER_LIMIT_MESSAGE
-                    : friendlyError(new Error(ev.message)),
-                  isError: true,
-                  streaming: false,
-                }
-                : msg
-            ));
-          }
-        }
-      };
-
-      xhr.onload = () => {
-        finishIdle();
-        if (xhr.status === 401) {
-          setMessages(m => m.map(msg =>
-            msg.id === aiMsgId
-              ? { ...msg, text: AUTH_REQUIRED_MESSAGE, isError: true, streaming: false }
-              : msg
-          ));
-          setLoading(false);
-          scrollToBottom();
-          onAuthRequired();
-          return;
-        }
-        if (xhr.status === 429) {
-          let response = {};
-          try { response = JSON.parse(xhr.responseText); } catch {}
-          const isPersonalLimit = response.error === 'rate_limit';
-          if (isPersonalLimit) {
-            onUsage({ used: response.used, limit: response.limit, remaining: 0 });
-          }
-          setMessages(m => m.map(msg =>
-            msg.id === aiMsgId
-              ? {
-                ...msg,
-                text: isPersonalLimit ? DAILY_LIMIT_MESSAGE : PROVIDER_LIMIT_MESSAGE,
-                isError: true,
-                streaming: false,
-              }
-              : msg
-          ));
-          setLoading(false);
-          scrollToBottom();
-          return;
-        }
-        if (!doneReceived) {
-          // Processar SSE restante não lido pelo onprogress (offset lastIndex evita duplicação)
-          // + a linha incompleta guardada em `pending`. Gemini e providers rápidos podem
-          // entregar tudo antes do onprogress disparar.
-          const { events: finalEvents } = takeCompleteSse(pending + xhr.responseText.slice(lastIndex), true);
-          pending = '';
-          lastIndex = xhr.responseText.length;
-          for (const ev of finalEvents) {
-            if (ev.type === 'delta' && ev.text) {
-              setMessages(m => m.map(msg =>
-                msg.id === aiMsgId ? { ...msg, text: msg.text + ev.text } : msg
-              ));
-            } else if (ev.type === 'done') {
-              doneReceived = true;
-              setMessages(m => m.map(msg =>
-                msg.id === aiMsgId ? {
-                  ...msg, streaming: false,
-                  source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral',
-                  fromManual: foundInManual,
-                } : msg
-              ));
-            } else if (ev.type === 'usage') {
-              onUsage(ev.unlimited
-                ? { unlimited: true }
-                : { used: ev.used, limit: ev.limit, remaining: ev.remaining });
-            } else if (ev.type === 'error') {
-              doneReceived = true;
-              setMessages(m => m.map(msg =>
-                msg.id === aiMsgId
-                  ? {
-                    ...msg,
-                    text: ev.error === 'provider_rate_limit'
-                      ? PROVIDER_LIMIT_MESSAGE
-                      : friendlyError(new Error(ev.message)),
-                    isError: true,
-                    streaming: false,
-                  }
-                  : msg
-              ));
-            }
-          }
-        }
-        if (!doneReceived) {
-          // Fallback JSON puro: backend antigo sem SSE ou resposta não-stream.
-          try {
-            const json = JSON.parse(xhr.responseText);
-            if (json.error) throw new Error(typeof json.error === 'string' ? json.error : json.error.message);
-            if (!json.content?.length) throw new Error('Resposta vazia');
-            if (json.usage) onUsage(json.usage);
-            const answer = json.content.map(b => b.text || '').join('');
-            setMessages(m => m.map(msg =>
-              msg.id === aiMsgId ? {
-                ...msg, text: answer, streaming: false,
-                source: foundInManual ? `Manual: ${manual.subtitle}` : 'Resposta geral',
-                fromManual: foundInManual,
-              } : msg
-            ));
-          } catch (parseErr) {
-            const preview = xhr.responseText.slice(0, 300).replace(/\n/g, ' ');
-            const errMsg = /Unexpected|JSON|token/i.test(parseErr.message)
-              ? `Resposta inesperada do servidor: "${preview}"`
-              : parseErr.message;
-            setMessages(m => m.map(msg =>
-              msg.id === aiMsgId
-                ? { ...msg, text: friendlyError(new Error(errMsg)), isError: true, streaming: false }
-                : msg
-            ));
-          }
-        }
-        setLoading(false);
-        scrollToBottom();
-      };
-
-      xhr.onerror = () => {
-        finishIdle();
-        // Erro de rede: o request não chegou ao servidor → retry seguro (sem duplicar).
-        if (attempt < 2) {
-          setMessages(m => m.map(msg =>
-            msg.id === aiMsgId ? { ...msg, text: '', streaming: true } : msg
-          ));
-          setTimeout(() => startRequest(attempt + 1), 1200);
-          return;
-        }
-        setMessages(m => m.map(msg =>
-          msg.id === aiMsgId
-            ? { ...msg, text: friendlyError(new Error('Network request failed')), isError: true, streaming: false }
-            : msg
-        ));
-        setLoading(false);
-        scrollToBottom();
-      };
-
-      idle.arm();
-      xhr.send(payload);
-    }
-
-    startRequest(1);
-  }
-
-  function extractLinks(text) {
-    const links = [];
-    const mdRe = /\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g;
-    const plainRe = /https?:\/\/[^\s\])"]+/g;
-    let m;
-    while ((m = mdRe.exec(text)) !== null) links.push({ label: m[1], url: m[2] });
-    const stripped = text.replace(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g, '');
-    while ((m = plainRe.exec(stripped)) !== null) links.push({ label: m[0], url: m[0] });
-    return links;
-  }
-
-  function renderMessage({ item, index }) {
-    if (item.role === 'errorCode') {
-      const entries = [...new Map(item.entries.map(entry => [entry.code, entry])).values()];
-      const answer = messages[index + 1];
-      const canFavorite = canSaveCodeFavorite(entries, answer);
-      return <View style={styles.codeGroup}>
-        {entries.map(entry => {
-          const id = favoriteId('code', `${entry.code}:${entry.serviceKey}:${textHash(entry.text)}`);
-          const family = item.savedCard?.family ?? getErrorFamily(entry.code, manual.id);
-          const modelLabel = item.savedCard?.modelLabel || manual.label;
-          const modelColor = item.savedCard?.modelColor || manual.color || C.accent;
-          const source = item.savedCard?.source || sourceLabel(entry.serviceKey);
-          const favorite = canFavorite ? createCodeFavorite({ entry, answer, manual, family, source }) : null;
-          return <SurfaceCard key={id} style={styles.codeCard}>
-            <View style={styles.codeHead}><View style={{ flex: 1 }}><Text style={styles.codeValue}>{entry.code}</Text><View style={styles.codeTags}>{family && <Text style={styles.codeFamily}>{family}</Text>}<Text style={[styles.codeModel, { color: modelColor, borderColor: modelColor + '80' }]}>{modelLabel}</Text><Text style={styles.codeSource}>{source}</Text></View></View>{canFavorite && <IconButton icon={isFavorite(favorites, favorite.id) ? '★' : '☆'} onPress={() => onToggleFavorite(favorite)} style={styles.codeStar} iconStyle={isFavorite(favorites, favorite.id) ? styles.codeStarFilled : styles.codeStarOutline} />}</View>
-          </SurfaceCard>;
-        })}
-        {renderMessageActions(item)}
-      </View>;
-    }
-    const isUser = item.role === 'user';
-    return (
-      <View style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowAi]}>
-        <View style={[styles.avatar, isUser ? styles.avatarUser : styles.avatarAi]}>
-          <Text style={[styles.avatarText, { color: isUser ? C.accent : C.accent2 }]}>{isUser ? 'EU' : (manual.brand === 'ricoh' ? 'RC' : 'HP')}</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <View style={[styles.bubble,
-            isUser ? styles.bubbleUser : styles.bubbleAi,
-            item.isError && { backgroundColor: C.dangerSurface, borderColor: C.dangerBorder },
-            item.offline && { backgroundColor: C.offlineSurface, borderColor: C.offlineBorder },
-          ]}>
-            <Text
-              selectable
-              style={[styles.bubbleText, item.isError && { color: C.error }]}
-            >
-              {item.streaming ? item.text + '▌' : item.text}
-            </Text>
-            {!isUser && !item.isError && extractLinks(item.text).map((lnk, i) => (
-              <TouchableOpacity key={i} style={styles.linkBtn} onPress={() => Linking.openURL(lnk.url)}>
-                <Text style={styles.linkBtnText} numberOfLines={1}>🔗 {lnk.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          {item.source && (
-            <Text style={[styles.source, !item.fromManual && { color: C.alert }]}>
-              {item.fromManual ? '● ' : '⚠ '}{item.source}
-            </Text>
-          )}
-          {renderMessageActions(item)}
-        </View>
-      </View>
-    );
-  }
-
-  function renderMessageActions(item) {
-    const hasText = Boolean(getMessageCopyText(item).trim());
-    return <View style={styles.messageActions}>
-      {hasText && <TouchableOpacity style={styles.messageAction} onPress={() => copyMessage(item)} activeOpacity={0.75}>
-        <Text style={styles.messageActionText}>{copiedMessageId === item.id ? 'Copiado' : 'Copiar'}</Text>
-      </TouchableOpacity>}
-      <TouchableOpacity style={[styles.messageAction, styles.deleteMessageAction]} onPress={() => confirmDeleteMessage(item.id)} activeOpacity={0.75}>
-        <Text style={[styles.messageActionText, styles.deleteMessageActionText]}>Apagar</Text>
-      </TouchableOpacity>
-    </View>;
-  }
-
-  function sourceLabel(serviceKey) {
-    if (serviceKey.includes('cpmd')) return 'Manual (CPMD)';
-    if (serviceKey.includes('service')) return 'Service Manual';
-    return 'Manual';
+        scrollRef.current.request();
+      },
+      onTextShown: () => scrollRef.current.request(),
+      env: {
+        createXhr: () => new XMLHttpRequest(),
+        setTimeout,
+        clearTimeout,
+        now: () => Date.now(),
+        appState: AppState,
+        batchedUpdates: unstable_batchedUpdates,
+      },
+    });
+    requestRef.current = request;
+    request.start();
   }
 
   function renderWelcome() {
@@ -562,6 +404,10 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     );
   }
 
+  // Só a bolha em andamento recebe o texto local; as demais mantêm a mesma referência
+  const shown = withDraft(messages, draft);
+  const bubbleCtx = { manual, favorites, copiedMessageId, onCopy: copyMessage, onDelete: confirmDeleteMessage, onToggleFavorite: toggleFavorite };
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
@@ -576,11 +422,11 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
           : <ScrollView ref={listRef} style={styles.list}
               contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 12 }}
               keyboardShouldPersistTaps="handled"
-              onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}>
-              {messages.map((item, index) => (
-                <View key={item.id}>
-                  {renderMessage({ item, index })}
-                </View>
+              scrollEventThrottle={100}
+              onScroll={e => scrollRef.current.onScroll(e.nativeEvent)}
+              onContentSizeChange={() => scrollRef.current.request()}>
+              {shown.map((item, index) => (
+                <MessageItem key={item.id} {...messageItemProps(item, index, messages, bubbleCtx)} />
               ))}
             </ScrollView>
         }

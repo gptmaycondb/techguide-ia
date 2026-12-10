@@ -8,6 +8,8 @@ const drawerSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'DrawerCo
 const loginSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'LoginScreen.js'), 'utf8');
 const authSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'auth.js'), 'utf8');
 const chatSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'ChatScreen.js'), 'utf8');
+// C1: o tratamento do 401 saiu do ChatScreen para src/chatRequest.js
+const chatRequestSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'chatRequest.js'), 'utf8');
 let pass = 0;
 let fail = 0;
 
@@ -125,7 +127,8 @@ check('oferta e login com flag on gravam ou atualizam o cofre',
   appSource.includes('saveBiometricCredentials(email, password)')
     && appSource.includes("biometricState.preference === 'on'"), true);
 check('401 desloga e retorna ao login',
-  chatSource.includes('onAuthRequired();')
+  /if \(xhr\.status === 401\) \{[\s\S]*?onAuthRequired\(\);[\s\S]*?return;/.test(chatRequestSource)
+    && chatSource.includes('      onAuthRequired,\n')
     && appSource.includes('onAuthRequired={handleLogout}'), true);
 
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
