@@ -201,6 +201,21 @@ export function searchErrorCode(query, indexKey) {
   return results;
 }
 
+// Existência de um código no índice para as keys do modelo — pela CHAVE do índice, não pelo texto.
+// Conta: chave exata, família digitada (ex.: "13.B2" → chaves 13.B2.*) ou padrão HP curinga
+// (ex.: chave "50.2X.YZ" cobre "50.2F.00"). Usado pela regra "código inexistente = não localizado".
+export function errorCodeExists(code, indexKey) {
+  const keySet = new Set(Array.isArray(indexKey) ? indexKey : [indexKey]);
+  const hasForModel = k => (errorCodesData[k] || []).some(e => keySet.has(e.key));
+  if (hasForModel(code)) return true;
+  for (const k of Object.keys(errorCodesData)) {
+    if ((k.length > code.length && k.startsWith(code)) || wildcardMatchHP(k, code)) {
+      if (hasForModel(k)) return true;
+    }
+  }
+  return false;
+}
+
 // Structured variant for UI cards. Keep searchErrorCode above untouched: it feeds AI context.
 export function searchErrorCodeEntries(query, indexKey) {
   const keySet = indexKey ? new Set(Array.isArray(indexKey) ? indexKey : [indexKey]) : null;

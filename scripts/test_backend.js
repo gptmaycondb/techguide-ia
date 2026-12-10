@@ -24,6 +24,37 @@ const { GoogleGenAI } = _require(
   resolve(BACKEND_ROOT, 'node_modules/@google/genai')
 );
 
+// ── Payload dos providers (temperature) — copiados VERBATIM de backend/server.js ──
+const ANTHROPIC_MODEL = 'claude-sonnet-4-6';
+function parseTemperature(value) {
+  if (value === undefined || String(value).trim() === '') return 0.2;
+  if (/^(off|none|false)$/i.test(String(value).trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : 0.2;
+}
+let AI_TEMPERATURE = parseTemperature(undefined);
+function claudeAcceptsTemperature(model) {
+  return /^claude-(haiku-4-5|sonnet-4-5|sonnet-4-6)(?:-|$)/.test(String(model || ''));
+}
+function buildClaudeParams(systemPrompt, messages, maxTokens, model) {
+  const resolvedModel = model || ANTHROPIC_MODEL;
+  const sendTemperature = AI_TEMPERATURE !== null && claudeAcceptsTemperature(resolvedModel);
+  return {
+    model: resolvedModel,
+    max_tokens: maxTokens || 3072,
+    ...(sendTemperature ? { temperature: AI_TEMPERATURE } : {}),
+    system: systemPrompt,
+    messages,
+  };
+}
+
+function buildGeminiConfig(systemPrompt) {
+  return {
+    systemInstruction: systemPrompt,
+    ...(AI_TEMPERATURE === null ? {} : { temperature: AI_TEMPERATURE }),
+  };
+}
+
 // ── buildGeminiMessages copiado VERBATIM de backend/server.js ─────────────────
 function buildGeminiMessages(messages) {
   const mapped = messages.map(m => ({
@@ -306,6 +337,10 @@ console.log('[Sync guard] funções puras devem ser idênticas a backend/server.
   }
 
   for (const fnName of [
+    'parseTemperature',
+    'claudeAcceptsTemperature',
+    'buildClaudeParams',
+    'buildGeminiConfig',
     'buildGeminiMessages',
     'parseDailyLimit',
     'createRequireAuth',
@@ -683,6 +718,135 @@ console.log('\n[Provider 429] cota global não é mascarada como erro genérico'
     isProviderRateLimit({ status: 500, message: 'internal error' }), false);
   check('SSE inclui uso e provider_rate_limit',
     srcServer.includes("type: 'usage'") && srcServer.includes("'provider_rate_limit'"), true);
+}
+
+// ── Temperature: constante do servidor + payload HTTP real gerado por cada SDK ─
+// Sem chave de API: fetch interceptado captura o corpo da requisição e aborta.
+console.log('\n[Temperature] AI_TEMPERATURE = 0.2 entra no payload de Claude e Gemini');
+{
+  check('server.js lê AI_TEMPERATURE do ambiente', srcServer.includes('const AI_TEMPERATURE = parseTemperature(process.env.AI_TEMPERATURE);'), true);
+  check('padrão (env ausente) = 0.2', parseTemperature(undefined), 0.2);
+  check('env vazia = 0.2', parseTemperature(''), 0.2);
+  check('AI_TEMPERATURE=off desliga (null)', parseTemperature('off'), null);
+  check('AI_TEMPERATURE=0.5 respeitado', parseTemperature('0.5'), 0.5);
+  check('valor inválido/fora de 0..1 volta para 0.2', [parseTemperature('abc'), parseTemperature('1.5')].join(), '0.2,0.2');
+  check('callClaude usa buildClaudeParams', srcServer.includes('client.messages.stream(buildClaudeParams('), true);
+  check('callGemini usa buildGeminiConfig', srcServer.includes('config: buildGeminiConfig(systemPrompt)'), true);
+
+  const captured = {};
+  const capture = name => async (url, init) => {
+    captured[name] = { url: String(url), body: JSON.parse(init.body) };
+    throw new Error('captured-no-network');
+  };
+
+  const { default: Anthropic } = await import(resolve(BACKEND_ROOT, 'node_modules/@anthropic-ai/sdk/index.mjs'));
+  const claude = new Anthropic({ apiKey: 'fake-key-for-local-validation', fetch: capture('claude'), maxRetries: 0 });
+  try {
+    const stream = claude.messages.stream(buildClaudeParams('SYS', [{ role: 'user', content: 'oi' }], 3072));
+    await stream.finalMessage();
+  } catch {}
+  check('Claude: corpo HTTP tem temperature 0.2', captured.claude?.body?.temperature, 0.2);
+  check('Claude: corpo HTTP mantém system e stream', captured.claude?.body?.system === 'SYS' && captured.claude?.body?.stream === true, true);
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = capture('gemini');
+  try {
+    const ai = new GoogleGenAI({ apiKey: 'fake-key-for-local-validation' });
+    const chat = ai.chats.create({ model: 'gemini-2.5-flash', config: buildGeminiConfig('SYS'), history: [] });
+    const s = await chat.sendMessageStream({ message: 'oi' });
+    for await (const _ of s) { /* noop */ }
+  } catch {} finally { globalThis.fetch = realFetch; }
+  check('Gemini: corpo HTTP tem generationConfig.temperature 0.2', captured.gemini?.body?.generationConfig?.temperature, 0.2);
+  check('Gemini: systemInstruction preservado no corpo', JSON.stringify(captured.gemini?.body?.systemInstruction || '').includes('SYS'), true);
+
+  // Allowlist fail-safe: corpo HTTP real por modelo (dentro → COM temperature; fora → SEM)
+  const bodyFor = async model => {
+    delete captured.claude;
+    try { await claude.messages.stream(buildClaudeParams('SYS', [{ role: 'user', content: 'oi' }], 3072, model)).finalMessage(); } catch {}
+    return captured.claude?.body;
+  };
+  for (const model of ['claude-haiku-4-5-20251001', 'claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5-20250929']) {
+    const b = await bodyFor(model);
+    check(`allowlist: ${model} → corpo HTTP COM temperature 0.2`, b?.model === model && b?.temperature, 0.2);
+  }
+  for (const model of ['claude-opus-4-8', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-sonnet-4-60', 'claude-3-haiku-20240307']) {
+    const b = await bodyFor(model);
+    check(`fora da allowlist: ${model} → corpo HTTP SEM temperature`, !!b && b.model === model && !('temperature' in b), true);
+  }
+
+  // Chave de desligar: AI_TEMPERATURE=off → parâmetro some do corpo HTTP do Claude
+  AI_TEMPERATURE = parseTemperature('off');
+  delete captured.claude;
+  try { await claude.messages.stream(buildClaudeParams('SYS', [{ role: 'user', content: 'oi' }], 3072)).finalMessage(); } catch {}
+  check('AI_TEMPERATURE=off: corpo HTTP do Claude sem temperature', !!captured.claude && !('temperature' in captured.claude.body), true);
+  check('AI_TEMPERATURE=off: config do Gemini sem temperature', 'temperature' in buildGeminiConfig('SYS'), false);
+  AI_TEMPERATURE = parseTemperature(undefined);
+}
+
+// ── FORMAT_INSTRUCTION: regras de fidelidade (seções, SP só Ricoh, Complemento, trecho cortado) ─
+console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor');
+{
+  const m = srcServer.match(/const FORMAT_INSTRUCTION = ([\s\S]*?);\n/);
+  const fi = m ? eval(m[1]) : '';
+  check('seções só quando os trechos sustentam', fi.includes('apenas as seções que os trechos sustentam') && fi.includes('Omita as seções'), true);
+  check('SP só para Ricoh; HP não usa SP', fi.includes('existem apenas em equipamentos Ricoh') && fi.includes('Equipamentos HP não usam SP'), true);
+  check('Complemento proibido para números específicos', fi.includes('É PROIBIDO dar, mesmo como (Complemento), números específicos') && fi.includes('Esse número não consta no manual deste equipamento.'), true);
+  check('trecho cortado com "…" não é completado', fi.includes('Trechos que terminam em "…" estão incompletos') && fi.includes('Não complete de memória'), true);
+  check('não exige mais as 5 seções fixas', !fi.includes('com seções (Defeito, Causas'), true);
+  check('FORMAT_INSTRUCTION aplicado a todo systemPrompt', srcServer.includes('systemPrompt += FORMAT_INSTRUCTION;'), true);
+
+  // Brevidade e proibições novas (roteiro "antes": respostas enormes e invenção)
+  const RULES = {
+    'só o que foi perguntado, curto e direto': 'Responda só o que foi perguntado, de forma curta e direta',
+    'sem introdução': 'Sem introdução (ex.: "Como técnico especialista..."',
+    'sem resumo no fim': 'sem resumo no fim',
+    'sem oferecer ajuda extra': 'sem oferecer ajuda extra',
+    'sem pedir mais dados (exceto conferir o código)': 'sem pedir mais dados ao usuário (exceto pedir para conferir o código digitado)',
+    'sem caixas desenhadas': 'Não use caixas desenhadas com caracteres',
+    'sem emojis/checklists/fluxogramas': 'emojis, checklists, fluxogramas',
+    'sem tabelas de severidade/frequência/eficácia': 'tabelas de severidade, frequência ou eficácia',
+    'sem "possíveis interpretações"': 'seções de "possíveis interpretações"',
+    'sem repetir informação': 'Não repita a mesma informação',
+    'código encontrado: 1ª linha = código + descrição': 'a primeira linha é o código e a descrição do manual',
+    'procedimento do manual vai completo': 'O procedimento do manual vai completo',
+    'sem procedimento: até ~8 linhas': 'resposta curta, de até cerca de 8 linhas',
+    'não localizado: no máximo 3 linhas': 'Código não localizado: no máximo 3 linhas',
+    'proibido: porcentagens/estatísticas': 'porcentagens e estatísticas',
+    'proibido: números de página': 'números de página',
+    'proibido: caminhos de menu': 'caminhos de menu',
+    'proibido: faixas de SP': 'faixas de SP (ex.: "SP3-7xx")',
+    'proibido: códigos alternativos': 'códigos alternativos (ex.: "pode ser o código X")',
+    'proibido: tabelas de famílias de códigos': 'tabelas ou listas de famílias de códigos',
+    'citação exata com o nome da peça/função do trecho': 'Ao citar part number, SP, código ou caminho de menu dos trechos, copie exatamente como está, junto com o nome da peça ou função que aparece com ele no trecho. Nunca associe um número a outra peça ou função.',
+    'responde só à última mensagem; histórico só contexto': 'Responda somente à última mensagem do usuário; use o histórico apenas como contexto.',
+    'seção de recuperação e ajustes pós-reparo (SPs)': 'verificação de recuperação e ajustes após o reparo (SPs)',
+    'não preenche seção com suposições': 'não preencha seção com suposições.',
+  };
+  for (const [label, text] of Object.entries(RULES)) check(`regra: ${label}`, fi.includes(text), true);
+  check('não incentiva mais tabelas ("Use tabelas onde couber")', fi.includes('Use tabelas onde couber'), false);
+  check('FORMAT_INSTRUCTION somado antes de escolher o provider',
+    srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') > 0 &&
+    srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') < srcServer.indexOf("if (provider === 'claude' || provider === 'claude-opus')"), true);
+
+  // Corpo HTTP real dos dois providers leva todas as regras (sem rede: fetch capturado)
+  const sys = 'PROMPT DO EQUIPAMENTO' + fi;
+  const cap = {};
+  const grab = name => async (url, init) => { cap[name] = JSON.parse(init.body); throw new Error('captured-no-network'); };
+  const { default: Anthropic } = await import(resolve(BACKEND_ROOT, 'node_modules/@anthropic-ai/sdk/index.mjs'));
+  const claudeFI = new Anthropic({ apiKey: 'fake-key-for-local-validation', fetch: grab('claude'), maxRetries: 0 });
+  try { await claudeFI.messages.stream(buildClaudeParams(sys, [{ role: 'user', content: 'oi' }], 3072)).finalMessage(); } catch {}
+  const realFetchFI = globalThis.fetch;
+  globalThis.fetch = grab('gemini');
+  try {
+    const ai = new GoogleGenAI({ apiKey: 'fake-key-for-local-validation' });
+    const s = await ai.chats.create({ model: 'gemini-2.5-flash', config: buildGeminiConfig(sys), history: [] }).sendMessageStream({ message: 'oi' });
+    for await (const _ of s) { /* noop */ }
+  } catch {} finally { globalThis.fetch = realFetchFI; }
+  const claudeSys = String(cap.claude?.system || '');
+  const geminiSys = JSON.stringify(cap.gemini?.systemInstruction || '');
+  const missing = prov => Object.values(RULES).filter(r => !(prov === 'claude' ? claudeSys.includes(r) : geminiSys.includes(JSON.stringify(r).slice(1, -1))));
+  check('Claude: corpo HTTP tem todas as regras novas', missing('claude').join(' | '), '');
+  check('Gemini: corpo HTTP tem todas as regras novas', missing('gemini').join(' | '), '');
 }
 
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
