@@ -19,7 +19,8 @@ import FavoritesScreen from './src/FavoritesScreen';
 import { favoriteId, addFavorite, removeFavorite, isFavorite, listFavorites, saveFavorites } from './src/favorites';
 import { getCodeFavoriteRestoreMessages } from './src/codeFavorites';
 import { ONBOARDING_STEPS, getOnboardingStep, onboardingStorageKey } from './src/onboarding';
-import { clearAllConversations, clearConversation, deleteConversationMessage } from './src/conversationState';
+import { clearAllConversations, clearConversation, deleteConversationMessage, markInterruptedMessages } from './src/conversationState';
+import { activeRequestIds } from './src/chatRequest';
 import { colors as C, radius, spacing } from './src/theme';
 import SurfaceCard from './src/components/SurfaceCard';
 import StatusBadge from './src/components/StatusBadge';
@@ -150,7 +151,7 @@ export default function App() {
   async function initAuthedUser(email) {
     try {
       const saved = await AsyncStorage.getItem(`tg_messages_${email}`);
-      if (saved) setAllMessages(JSON.parse(saved));
+      if (saved) setAllMessages(markInterruptedMessages(JSON.parse(saved), activeRequestIds()));
       const [savedFavorites, onboarding] = await Promise.all([
         listFavorites(email),
         AsyncStorage.getItem(onboardingStorageKey(email)),
