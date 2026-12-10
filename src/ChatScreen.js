@@ -333,14 +333,16 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       return;
     }
 
+    // requestId salvo na bolha: ao reabrir o app, bolha em andamento sem requisição ativa
+    // vira "resposta interrompida" (e o servidor pode ser consultado por ele no futuro).
+    const requestId = createRequestId();
     const aiMsgId = Date.now() + 1;
-    setMessages(m => [...m, { id: aiMsgId, role: 'ai', text: '', streaming: true }]);
+    setMessages(m => [...m, { id: aiMsgId, role: 'ai', text: '', streaming: true, requestId }]);
     scrollToBottom();
 
     // Contrato legado: envia o systemPrompt já montado com os trechos corretos
     // (errorChunks de error_codes_index.json + manualChunks). O backend não refaz
     // a busca — evita alucinação em códigos de erro, que o backend não consegue resolver.
-    const requestId = createRequestId();
     const payload = JSON.stringify({
       requestId,
       system: systemPrompt,
@@ -356,6 +358,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       url: API_URL,
       payload,
       authToken,
+      requestId,
       texts: { auth: AUTH_REQUIRED_MESSAGE, daily: DAILY_LIMIT_MESSAGE, provider: PROVIDER_LIMIT_MESSAGE },
       friendlyError,
       // foundInManual LOCAL — o backend (contrato legado) não sabe se houve trecho.

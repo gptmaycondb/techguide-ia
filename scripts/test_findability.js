@@ -16,7 +16,7 @@ import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { getErrorFamily } from '../src/errorFamilies.js';
 import { canSaveCodeFavorite, createCodeFavorite, getCodeFavoriteRestoreMessages } from '../src/codeFavorites.js';
-import { clearAllConversations, clearConversation, deleteConversationMessage } from '../src/conversationState.js';
+import { clearAllConversations, clearConversation, deleteConversationMessage, markInterruptedMessages, INTERRUPTED_NOTE } from '../src/conversationState.js';
 import { ONBOARDING_STEPS, getOnboardingStep, onboardingStorageKey } from '../src/onboarding.js';
 import { takeCompleteSse, createInactivityTimer } from '../src/sseStream.js';
 
@@ -1638,7 +1638,7 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
     const appEnd = srcAppJs.indexOf('\n  }\n', appStart) + 4;
     const appSetMessagesSrc = srcAppJs.slice(appStart, appEnd);
     const commitMatch = srcChatJs.match(/\n      commit: (patch => [^\n]+),\n/);
-    const bubbleLine = "setMessages(m => [...m, { id: aiMsgId, role: 'ai', text: '', streaming: true }]);";
+    const bubbleLine = "setMessages(m => [...m, { id: aiMsgId, role: 'ai', text: '', streaming: true, requestId }]);";
     tst('fonte localizado: setMessages do App (por chatKey), commit e bolha da IA do ChatScreen',
       appStart > 0 && appSetMessagesSrc.includes('[chatKey]:') && !!commitMatch && srcChatJs.includes(bubbleLine) &&
       srcChatJs.includes('const aiMsgId = Date.now() + 1;') && srcChatJs.includes("const userMsg = { id: Date.now(), role: 'user', text: q };"));
@@ -1695,6 +1695,74 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
     for (let i = 0; i < 400; i++) { const r = scenario(rng, i % 2); if (!r.ok) { bad++; if (!firstBad) firstBad = r.A; } }
     if (firstBad) console.log('    primeira falha:', JSON.stringify(firstBad).slice(0, 600));
     tst(`troca de equipamento no meio + volta + 2ª pergunta antes da 1ª terminar (400 intercalações, as 2 ordens de término) → 2 respostas completas, cada uma na sua bolha, na ordem, B intocado (falhas=${bad})`, bad === 0);
+  }
+
+  // ── Caso (b): bolha "em andamento" órfã ao reabrir o app vira "resposta interrompida" ─
+  {
+    const ids = () => R.activeRequestIds();
+    const mkReq = (rid, clock = fakeClock(), xhrs = [], app = fakeAppState()) => {
+      const req = R.createChatRequest({ url: 'U', payload: 'P', authToken: 'T', requestId: rid, texts: TEXTS, friendlyError: friendly, grounding: GROUND,
+        commit: () => {}, showDraft: () => {}, env: { createXhr: () => new FakeXhr(xhrs), setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+          now: clock.now, appState: app, batchedUpdates: fn => fn() } });
+      return { req, clock, xhrs, xhr: () => xhrs[xhrs.length - 1] };
+    };
+    {
+      const r = mkReq('rid-done'); r.req.start();
+      const inStart = ids().has('rid-done');
+      r.req.detach();
+      const inDetach = ids().has('rid-done');
+      r.xhr().feed(ev({ type: 'delta', text: 'a' }) + ev({ type: 'done' })); r.xhr().finish(200);
+      tst('requestId fica ativo do start ao fim — inclusive desanexado (troca de equipamento) — e sai no done',
+        inStart && inDetach && !ids().has('rid-done'));
+      const copy = ids(); copy.add('x');
+      tst('activeRequestIds() devolve cópia (não altera o registro)', !ids().has('x'));
+    }
+    {
+      const r1 = mkReq('rid-net'); r1.req.start(); r1.xhr().fail(); r1.clock.advance(2000);
+      const midRetry = ids().has('rid-net');
+      r1.xhr().fail();
+      const r2 = mkReq('rid-timeout'); r2.req.start(); r2.clock.advance(R.IDLE_TIMEOUT_MS + 1);
+      const r3 = mkReq('rid-401'); r3.req.start(); r3.xhr().finish(401);
+      const r4 = mkReq('rid-json'); r4.req.start(); r4.xhr().responseText = JSON.stringify({ content: [{ text: 'ok' }] }); r4.xhr().finish(200);
+      tst('sai do registro também em 2º erro de rede, timeout, 401 e resposta JSON (continua durante o retry)',
+        midRetry && !ids().has('rid-net') && !ids().has('rid-timeout') && !ids().has('rid-401') && !ids().has('rid-json'));
+    }
+    {
+      const old = { id: 1, role: 'ai', text: 'antiga', streaming: false };
+      const saved = {
+        A: [{ id: 0, role: 'user', text: 'q' }, old, { id: 2, role: 'ai', text: '', streaming: true, requestId: 'morto-1' }],
+        B: [{ id: 3, role: 'ai', text: 'Passo 1: abrir a porta', streaming: true, requestId: 'morto-2' }],
+        C: [{ id: 4, role: 'ai', text: '', streaming: true }],
+      };
+      const out = markInterruptedMessages(saved, new Set());
+      tst('app morto no meio: bolha vazia em andamento → "resposta interrompida", sem cursor, como erro',
+        out.A[2].text === INTERRUPTED_NOTE && out.A[2].streaming === false && out.A[2].isError === true && out.A[2].interrupted === true &&
+        out.A[2].requestId === 'morto-1' && INTERRUPTED_NOTE.includes('pergunte de novo'));
+      tst('texto parcial já salvo é mantido acima do aviso', out.B[0].text === 'Passo 1: abrir a porta\n\n' + INTERRUPTED_NOTE && out.B[0].isError === true);
+      tst('bolha antiga sem requestId (conversa salva antes deste PR) também é marcada', out.C[0].text === INTERRUPTED_NOTE && out.C[0].streaming === false);
+      tst('mensagens prontas não mudam (mesma referência)', out.A[0] === saved.A[0] && out.A[1] === old);
+      tst('bolha interrompida não entra no histórico enviado à IA',
+        JSON.stringify(buildChatHistory([...out.A, { id: 7, role: 'user', text: 'q2' }, out.B[0]], 'nova')) ===
+        JSON.stringify([{ role: 'user', content: 'q' }, { role: 'assistant', content: 'antiga' }, { role: 'user', content: 'nova' }]));
+      const clean = { A: [{ id: 0, role: 'user', text: 'q' }, old] };
+      tst('nada para marcar → devolve o mesmo objeto', markInterruptedMessages(clean, new Set()) === clean && markInterruptedMessages(null) === null);
+    }
+    {
+      // Caso (c): requisição ATIVA (desanexada após trocar de equipamento) — restaurar não marca a bolha dela
+      const r = mkReq('rid-ativo'); r.req.start(); r.req.detach();
+      const saved = { A: [{ id: 5, role: 'ai', text: 'parcial', streaming: true, requestId: 'rid-ativo' },
+                          { id: 6, role: 'ai', text: '', streaming: true, requestId: 'rid-orfao' }] };
+      const out = markInterruptedMessages(saved, ids());
+      tst('com requisição ativa (caso c) a bolha dela NÃO é marcada; a órfã ao lado é',
+        out.A[0] === saved.A[0] && out.A[0].streaming === true && out.A[1].interrupted === true);
+      r.xhr().feed(ev({ type: 'done' })); r.xhr().finish(200);
+    }
+    tst('App: restauração passa pela marcação com as requisições ativas',
+      srcAppJs.includes('if (saved) setAllMessages(markInterruptedMessages(JSON.parse(saved), activeRequestIds()));') &&
+      srcAppJs.includes("import { activeRequestIds } from './src/chatRequest';"));
+    tst('ChatScreen: requestId nasce antes da bolha, fica salvo nela e vai para o controlador',
+      srcChatJs.indexOf('const requestId = createRequestId();') < srcChatJs.indexOf("{ id: aiMsgId, role: 'ai', text: '', streaming: true, requestId }") &&
+      srcChatJs.indexOf('const requestId = createRequestId();') > 0 && srcChatJs.includes('      authToken,\n      requestId,\n'));
   }
 
   // ── Bolhas: durante o stream só a bolha em andamento recebe props novas ──

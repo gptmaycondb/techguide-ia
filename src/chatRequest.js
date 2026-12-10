@@ -21,6 +21,12 @@ export const RETRY_DELAY_MS = 1200;
 export const IDLE_TIMEOUT_MS = 60000;
 export const MAX_ATTEMPTS = 2;
 
+// requestIds das requisições em andamento NESTE processo (inclui as desanexadas por troca de
+// equipamento). Ao restaurar a conversa salva, bolha "em andamento" cujo requestId não está
+// aqui ficou órfã (app morto no meio) e é marcada como interrompida.
+const ACTIVE_REQUEST_IDS = new Set();
+export function activeRequestIds() { return new Set(ACTIVE_REQUEST_IDS); }
+
 // Agrupa chamadas de flush: no máximo 1 a cada intervalMs, no máximo 1 timer pendente.
 // request(): mostra já se o último flush foi há ≥ intervalMs; senão agenda o restante.
 // flushNow(): cancela o pendente e mostra já. cancel(): descarta o pendente.
@@ -43,6 +49,7 @@ export function createFlushScheduler(flush, intervalMs, timers, now) {
 
 export function createChatRequest({
   url, payload, authToken,
+  requestId = null, // registrado em activeRequestIds() do start() ao fim
   texts,          // { auth, daily, provider }
   friendlyError,  // (err) => string
   grounding,      // { source, fromManual } — selo local, aplicado em done / fallback JSON
@@ -83,6 +90,7 @@ export function createChatRequest({
 
   function settle() {
     settled = true;
+    if (requestId) ACTIVE_REQUEST_IDS.delete(requestId);
     flusher.cancel();
     if (idle) { idle.stop(); idle = null; }
     if (sub) { sub.remove(); sub = null; }
@@ -212,6 +220,7 @@ export function createChatRequest({
 
   return {
     start() {
+      if (requestId) ACTIVE_REQUEST_IDS.add(requestId);
       // Segundo plano: pausa o timeout da requisição; ao voltar, 60 s novos.
       sub = env.appState.addEventListener('change', (state) => {
         if (!idle) return;
