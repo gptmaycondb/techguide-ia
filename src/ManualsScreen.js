@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Alert, ActivityIndicator, SafeAreaView,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BRAND_GROUPS } from './data';
 import { colors as C, radius, spacing } from './theme';
 import Tag from './components/Tag';
 import SurfaceCard from './components/SurfaceCard';
 import StatusBadge from './components/StatusBadge';
 import ActionButton from './components/ActionButton';
-import { getManualDownloadStatus } from './offlineStatus';
+import { downloadManual, verifyDownloadedManual, getPartialPct, removeManualFiles } from './manualDownload';
 import IconButton from './components/IconButton';
 import { favoriteId, isFavorite } from './favorites';
 import { openManualPdf } from './manualOpen';
@@ -19,6 +20,10 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
   const [loading, setLoading] = useState({});
   const [progress, setProgress] = useState({});
   const [downloaded, setDownloaded] = useState({});
+  // Percentual do download interrompido que pode continuar de onde parou
+  const [partial, setPartial] = useState({});
+  // Manuais com toque em processamento: bloqueia toque duplo já antes do 1º await
+  const busyRef = useRef(new Set());
   // Expandir: brand → model → manuals
   const [expandedBrand, setExpandedBrand] = useState({ hp: true, ricoh: true });
   const [expandedModel, setExpandedModel] = useState({});
@@ -33,16 +38,25 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
     setExpandedModel(modelExp);
   }, []);
 
+  // PDF inválido (página de erro do Drive, arquivo truncado, inclusive baixado por versões
+  // antigas) é apagado e aparece como não baixado.
   async function checkDownloaded() {
     const status = {};
+    const partialStatus = {};
     for (const brand of BRAND_GROUPS) {
       for (const model of brand.models) {
         for (const m of model.manuals) {
-          status[m.id] = await getManualDownloadStatus(m);
+          try {
+            status[m.id] = await verifyDownloadedManual(m, { fs: FileSystem });
+            partialStatus[m.id] = status[m.id] ? null : await getPartialPct(m, { fs: FileSystem, storage: AsyncStorage });
+          } catch {
+            status[m.id] = false;
+          }
         }
       }
     }
     setDownloaded(status);
+    setPartial(partialStatus);
   }
 
   async function handlePdf(manual) {
@@ -50,48 +64,61 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
       Alert.alert('Em breve', 'Este manual ainda não está disponível para download.\nAguarde a próxima atualização!');
       return;
     }
-    const dest = FileSystem.documentDirectory + manual.localName;
-    const info = await FileSystem.getInfoAsync(dest);
 
-    if (info.exists && (info.size || 0) > 10000) {
+    if (busyRef.current.has(manual.id)) return;
+    busyRef.current.add(manual.id);
+    try {
+      await openOrDownload(manual);
+    } finally {
+      busyRef.current.delete(manual.id);
+    }
+  }
+
+  async function openOrDownload(manual) {
+    if (await verifyDownloadedManual(manual, { fs: FileSystem })) {
       try { await openManualPdf(manual); } catch (e) { Alert.alert('Erro ao abrir', e.message); }
       return;
     }
+    setDownloaded(d => ({ ...d, [manual.id]: false }));
 
     setLoading(l => ({ ...l, [manual.id]: true }));
-    setProgress(p => ({ ...p, [manual.id]: 0 }));
+    setProgress(p => ({ ...p, [manual.id]: partial[manual.id] || 0 }));
 
+    let result;
     try {
-      await FileSystem.deleteAsync(dest, { idempotent: true });
-
-      const dl = FileSystem.createDownloadResumable(
-        manual.url, dest,
-        { headers: { 'User-Agent': 'Mozilla/5.0' } },
-        (dp) => {
-          if (dp.totalBytesExpectedToWrite > 0) {
-            const pct = Math.round(dp.totalBytesWritten * 100 / dp.totalBytesExpectedToWrite);
-            setProgress(p => ({ ...p, [manual.id]: pct }));
-          }
-        }
-      );
-
-      const result = await dl.downloadAsync();
-      if (!result?.uri) throw new Error('Download nao concluido');
-
-      const check = await FileSystem.getInfoAsync(dest);
-      if ((check.size || 0) < 10000) {
-        await FileSystem.deleteAsync(dest, { idempotent: true });
-        throw new Error('Arquivo invalido. Verifique sua conexao.');
-      }
-
-      setDownloaded(d => ({ ...d, [manual.id]: true }));
+      result = await downloadManual(manual, {
+        fs: FileSystem,
+        storage: AsyncStorage,
+        onProgress: pct => setProgress(p => ({ ...p, [manual.id]: pct })),
+      });
     } catch (e) {
-      await FileSystem.deleteAsync(dest, { idempotent: true });
-      Alert.alert('Erro no download', e.message);
+      result = { status: 'interrupted', pct: null };
     }
 
     setLoading(l => ({ ...l, [manual.id]: false }));
     setProgress(p => ({ ...p, [manual.id]: 0 }));
+
+    if (result.status === 'done') {
+      setDownloaded(d => ({ ...d, [manual.id]: true }));
+      setPartial(pp => ({ ...pp, [manual.id]: null }));
+      return;
+    }
+    if (result.status === 'interrupted') {
+      setPartial(pp => ({ ...pp, [manual.id]: result.pct ?? 0 }));
+      Alert.alert(
+        'Download interrompido',
+        `${result.pct ? `Parou em ${result.pct}%. ` : ''}O que já foi baixado está guardado: toque em "Continuar" para seguir de onde parou.`,
+        [
+          { text: 'Depois', style: 'cancel' },
+          { text: 'Continuar', onPress: () => handlePdf(manual) },
+        ],
+      );
+      return;
+    }
+    setPartial(pp => ({ ...pp, [manual.id]: null }));
+    Alert.alert('Erro no download', result.status === 'invalid'
+      ? 'O arquivo recebido não é um PDF válido. Tente novamente mais tarde.'
+      : 'Não foi possível baixar o manual. Tente novamente.');
   }
 
   async function deletePdf(manual) {
@@ -99,8 +126,9 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Remover', style: 'destructive', onPress: async () => {
-          await FileSystem.deleteAsync(FileSystem.documentDirectory + manual.localName, { idempotent: true });
+          await removeManualFiles(manual, { fs: FileSystem, storage: AsyncStorage });
           setDownloaded(d => ({ ...d, [manual.id]: false }));
+          setPartial(pp => ({ ...pp, [manual.id]: null }));
         }
       },
     ]);
@@ -166,6 +194,8 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
                   const isLoading = !!loading[manual.id];
                   const pct = progress[manual.id] || 0;
                   const isDone = !!downloaded[manual.id];
+                  const partialPct = partial[manual.id];
+                  const canResume = !isDone && partialPct !== null && partialPct !== undefined;
                   const isUnavailable = !manual.url;
 
                   return (
@@ -231,7 +261,7 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
                           ) : isUnavailable ? (
                             <Text style={[styles.btnText, { color: C.alert }]}>⏳ Em breve</Text>
                           ) : (
-                            <Text style={styles.btnText}>{isDone ? '📂 Abrir' : '⬇ Baixar e Abrir'}</Text>
+                            <Text style={styles.btnText}>{isDone ? '📂 Abrir' : canResume ? `⏯ Continuar download${partialPct ? ` (${partialPct}%)` : ''}` : '⬇ Baixar e Abrir'}</Text>
                           )}
                         </ActionButton>
                         {isDone && !isLoading && (
