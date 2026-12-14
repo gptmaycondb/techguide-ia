@@ -807,8 +807,8 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
     'sem tabelas de severidade/frequência/eficácia': 'tabelas de severidade, frequência ou eficácia',
     'sem "possíveis interpretações"': 'seções de "possíveis interpretações"',
     'sem repetir informação': 'Não repita a mesma informação',
-    'código encontrado: 1ª linha = código + descrição': 'a primeira linha é o código e a descrição do manual',
-    'procedimento do manual vai completo': 'O procedimento do manual vai completo',
+    'código encontrado: 1ª linha = código + descrição original + tradução': 'a primeira linha é o código, a descrição original do manual e a tradução entre parênteses',
+    'procedimento do manual vai completo, traduzido': 'O procedimento do manual vai completo, traduzido',
     'sem procedimento: até ~8 linhas': 'resposta curta, de até cerca de 8 linhas',
     'não localizado: no máximo 3 linhas': 'Código não localizado: no máximo 3 linhas',
     'proibido: porcentagens/estatísticas': 'porcentagens e estatísticas',
@@ -817,13 +817,26 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
     'proibido: faixas de SP': 'faixas de SP (ex.: "SP3-7xx")',
     'proibido: códigos alternativos': 'códigos alternativos (ex.: "pode ser o código X")',
     'proibido: tabelas de famílias de códigos': 'tabelas ou listas de famílias de códigos',
-    'citação exata com o nome da peça/função do trecho': 'Ao citar part number, SP, código ou caminho de menu dos trechos, copie exatamente como está, junto com o nome da peça ou função que aparece com ele no trecho. Nunca associe um número a outra peça ou função.',
+    'citação exata SÓ para códigos/números/nomes, com o nome da peça do trecho': 'A cópia exata vale só para códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu: escreva como no trecho, junto com o nome da peça ou função que aparece com o número. Nunca associe um número a outra peça ou função. O restante do texto do trecho vai traduzido para o português.',
+    'idioma: sempre português, traduz descrição/causas/passos': 'Responda sempre em português do Brasil. Traduza para o português a descrição do código, as causas e os passos do procedimento.',
+    'nomes de peças/placas/conectores/sinais e menus ficam como no manual': 'Ficam exatamente como no manual, sem traduzir: códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu (ex.: "Reconecte os conectores entre a Imaging IOB e a ID Chip Contact Board.").',
+    'texto simples, sem markdown': 'Texto simples, sem markdown: não use **, __, #, ##, crases nem tabelas.',
+    'títulos curtos em linha própria; listas com • ou números': 'Títulos curtos em linha própria (ex.: "Causas:", "Solução:"); listas com • ou com números (1., 2., 3.).',
+    'precedência sobre idioma/formato de instruções anteriores': 'Se alguma instrução anterior pedir outro idioma ou formato (inclusive copiar o texto do manual como está ou usar markdown), siga estas regras.',
     'responde só à última mensagem; histórico só contexto': 'Responda somente à última mensagem do usuário; use o histórico apenas como contexto.',
     'seção de recuperação e ajustes pós-reparo (SPs)': 'verificação de recuperação e ajustes após o reparo (SPs)',
     'não preenche seção com suposições': 'não preencha seção com suposições.',
   };
   for (const [label, text] of Object.entries(RULES)) check(`regra: ${label}`, fi.includes(text), true);
   check('não incentiva mais tabelas ("Use tabelas onde couber")', fi.includes('Use tabelas onde couber'), false);
+  check('regra antiga de cópia literal ("copie exatamente como está") removida', fi.includes('copie exatamente como está'), false);
+  check('PRECEDÊNCIA é a última seção do FORMAT_INSTRUCTION (vem depois do prompt do app)',
+    fi.trimEnd().split('\n').slice(-2)[0] === 'PRECEDÊNCIA:', true);
+  // Nenhum pedido de markdown no servidor: a única menção a markdown/negrito/tabela é a proibição
+  const askMarkdown = srcServer.split('\n').filter(l => /markdown|negrito|\*\*\S|\btabela/i.test(l) &&
+    !l.includes('Texto simples, sem markdown: não use **') && !l.includes('tabelas de severidade') &&
+    !l.includes('tabelas ou listas de famílias de códigos') && !l.includes('siga estas regras.') && !/^\s*\/\//.test(l));
+  check('servidor sem pedido de markdown/tabela fora das proibições', askMarkdown.join(' | '), '');
   check('FORMAT_INSTRUCTION somado antes de escolher o provider',
     srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') > 0 &&
     srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') < srcServer.indexOf("if (provider === 'claude' || provider === 'claude-opus')"), true);
