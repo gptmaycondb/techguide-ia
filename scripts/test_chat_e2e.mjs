@@ -382,8 +382,90 @@ try {
         JSON.stringify({ sawRetryBeforeDestroy, calls: callsOf(tag), before, after, logs: logs.slice(0, 400) }));
     }
   }
+
+  // ── PR1: cauda do stream do Gemini no log do "Incomplete JSON" ──
+  console.log('\n[cauda do Gemini] o erro real por trás do "Incomplete JSON" vai para o log');
+  {
+    const errLineOf = logs => logs.split('\n').find(l => l.startsWith('chat error provider=gemini ')) || '';
+    const G503 = '{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}';
+    const PARTIAL = 'data: {"candidates":[{"content":{"parts":[{"text":"Pas';
+    {
+      const mark = serverOut.length;
+      const r = await raw('gemini', 'q [e2e:g_err_raw_split_after]', true, 'tok-user');
+      await new Promise(res => setTimeout(res, 50));
+      const line = errLineOf(serverOut.slice(mark));
+      const rest = (/ rest=(.*?):\s*Incomplete JSON/.exec(line) || [])[1] || '';
+      t('erro do Google cortado em 2 pedaços depois de texto → log com restLen e rest={"error":{"code":503,…}} (≤ 300)',
+        line.includes(`restLen=${G503.length} startsWithData=não rest=${G503}:`) && rest.length <= 300 &&
+        S.parseSseText(r.txt).find(e => e.type === 'error')?.error === 'provider_interrupted', line);
+      t('o app continua recebendo só a mensagem em português (sem o JSON do Google)', !r.txt.includes('UNAVAILABLE') && !r.txt.includes('restLen'), r.txt.slice(-300));
+    }
+    {
+      const mark = serverOut.length;
+      await raw('gemini', 'q [e2e:g_partial_after]', true, 'tok-user');
+      await new Promise(res => setTimeout(res, 50));
+      const line = errLineOf(serverOut.slice(mark));
+      t('pedaço de resposta cortado → só "restLen=N startsWithData=sim", sem "rest=" e sem o texto',
+        line.includes(` restLen=${PARTIAL.length} startsWithData=sim:`) && !line.includes(' rest=') && !line.includes('"text"') && !line.includes('Pas'), line);
+    }
+    {
+      const mark = serverOut.length;
+      await raw('gemini', 'q [e2e:g_partial_before]', true, 'tok-user');
+      await new Promise(res => setTimeout(res, 1500));
+      const logs = serverOut.slice(mark);
+      const retry = JSON.parse(logs.split('\n').find(l => l.includes('"event":"chat_retry"')) || '{}');
+      t('quebra antes de texto: a linha chat_retry também traz restLen, e o erro final também',
+        retry.rest === `restLen=${PARTIAL.length} startsWithData=sim` && errLineOf(logs).includes(`retry=1`) && errLineOf(logs).includes(`restLen=${PARTIAL.length}`), logs.slice(0, 600));
+    }
+    {
+      const mark = serverOut.length;
+      const r1 = await raw('gemini', 'q [e2e:normal]', true);
+      const r2 = await raw('gemini', 'q [e2e:g_err_raw_after]', true);
+      const r3 = await raw('gemini', 'q [e2e:g_reset_after]', true);
+      const r4 = await raw('claude', 'q [e2e:normal]', true);
+      await new Promise(res => setTimeout(res, 50));
+      const logs = serverOut.slice(mark);
+      t('sem "Incomplete JSON" (normal, erro JSON inteiro, conexão cortada, Claude) → nenhuma linha com restLen',
+        !logs.includes('restLen') && !!doneOf(r1.txt) && !!doneOf(r4.txt) &&
+        /status=503 kind=transient retry=0/.test(logs) && /kind=transient retry=0 .*terminated/.test(logs) && !!r2 && !!r3, logs.slice(0, 600));
+    }
+    {
+      const mark = serverOut.length;
+      const r = await raw('gemini', 'q [e2e:g_big]', true);
+      const evs = S.parseSseText(r.txt);
+      const text = evs.filter(e => e.type === 'delta').map(e => e.text).join('');
+      const exp = Array.from({ length: 2000 }, (_, i) => `pedaço ${i} ${'x'.repeat(500)} `).join('') + 'fim';
+      await new Promise(res => setTimeout(res, 50));
+      const okLine = JSON.parse(serverOut.slice(mark).split('\n').find(l => l.startsWith('{"provider":"gemini"')) || '{}');
+      t(`resposta grande (${(exp.length / 1e6).toFixed(1)} MB, 2001 pedaços) → texto idêntico, done, sem restLen`,
+        text === exp && !!doneOf(r.txt) && okLine.chars === exp.length && !serverOut.slice(mark).includes('restLen'), JSON.stringify(okLine));
+    }
+    {
+      // App desconecta no meio de um stream do Gemini → o servidor termina sem travar, nada pendurado.
+      const mark = serverOut.length;
+      await new Promise(done => {
+        const body = JSON.stringify({ requestId: 'e2e_request_' + String(++rid).padStart(8, '0'), system: 'P',
+          messages: [{ role: 'user', content: 'q [e2e:g_slow_partial_after]' }], max_tokens: 4096, provider: 'gemini' });
+        const r = http.request({ host: '127.0.0.1', port: PORT, path: '/chat', method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer tok-user', accept: 'text/event-stream' } }, res => {
+          res.setEncoding('utf8');
+          res.on('data', c => { if (c.includes('"delta"')) { r.destroy(); done(); } });
+        });
+        r.on('error', () => {}); r.end(body);
+        setTimeout(done, 3000);
+      });
+      await new Promise(res => setTimeout(res, 1500));
+      const logs = serverOut.slice(mark);
+      const after = await raw('gemini', 'q [e2e:normal]', true);
+      t('app desconecta no meio do stream → servidor fecha a requisição (1 linha de erro), sem exceção solta, e segue respondendo',
+        (logs.match(/chat error provider=gemini /g) || []).length === 1 && !/Unhandled|uncaught|ERR_INVALID_STATE/i.test(logs) && !!doneOf(after.txt), logs.slice(0, 600));
+    }
+    t('servidor sem exceção solta em todo o teste', !/UnhandledPromiseRejection|Uncaught|ERR_INVALID_STATE/i.test(serverOut));
+  }
 } finally {
   stopServer();
+  // Opcional: E2E_SERVER_OUT=<arquivo> guarda o log do servidor de teste (para relatório).
+  if (process.env.E2E_SERVER_OUT) writeFileSync(process.env.E2E_SERVER_OUT, serverOut);
 }
 
 // ── Nada saiu para a rede ───────────────────────────────────────────────────
