@@ -14,7 +14,7 @@
 // - AppState por REQUISIÇÃO: inscreve ao começar, remove ao terminar. O timeout de
 //   inatividade continua pausando em segundo plano mesmo se o ChatScreen desmontar.
 // - Retry (erro de rede) começa limpo: acumulador, buffer e timer de flush novos.
-import { takeCompleteSse, createInactivityTimer, initialStreamState, reduceSseEvents, applyStreamState } from './sseStream.js';
+import { takeCompleteSse, createInactivityTimer, initialStreamState, reduceSseEvents, applyStreamState, withTruncatedNote } from './sseStream.js';
 
 export const FLUSH_INTERVAL_MS = 100;
 export const RETRY_DELAY_MS = 1200;
@@ -184,7 +184,8 @@ export function createChatRequest({
           if (json.error) throw new Error(typeof json.error === 'string' ? json.error : json.error.message);
           if (!json.content?.length) throw new Error('Resposta vazia');
           if (json.usage) onUsage(json.usage);
-          const answer = json.content.map(b => b.text || '').join('');
+          const text = json.content.map(b => b.text || '').join('');
+          const answer = json.truncated === true ? withTruncatedNote(text) : text;
           commit(msg => ({ ...msg, text: answer, streaming: false, source: grounding.source, fromManual: grounding.fromManual }));
         } catch (parseErr) {
           const preview = xhr.responseText.slice(0, 300).replace(/\n/g, ' ');

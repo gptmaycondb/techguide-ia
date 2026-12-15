@@ -41,6 +41,9 @@ jobs:
       - name: test_backend (buildGeminiMessages + sync guard + SDK)
         run: node scripts/test_backend.js
 
+      - name: test_chat_e2e (backend real com bloqueio de rede + aviso de resposta cortada)
+        run: node scripts/test_chat_e2e.mjs
+
       - name: test_biometrics (política local + flag por usuário)
         run: node scripts/test_biometrics.js
 
