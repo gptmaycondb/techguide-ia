@@ -990,9 +990,11 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
     'proibido: faixas de SP': 'faixas de SP (ex.: "SP3-7xx")',
     'proibido: códigos alternativos': 'códigos alternativos (ex.: "pode ser o código X")',
     'proibido: tabelas de famílias de códigos': 'tabelas ou listas de famílias de códigos',
-    'citação exata SÓ para códigos/números/nomes, com o nome da peça do trecho': 'A cópia exata vale só para códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu: escreva como no trecho, junto com o nome da peça ou função que aparece com o número. Nunca associe um número a outra peça ou função. O restante do texto do trecho vai traduzido para o português.',
-    'idioma: sempre português, traduz descrição/causas/passos': 'Responda sempre em português do Brasil. Traduza para o português a descrição do código, as causas e os passos do procedimento.',
-    'nomes de peças/placas/conectores/sinais e menus ficam como no manual': 'Ficam exatamente como no manual, sem traduzir: códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu (ex.: "Reconecte os conectores entre a Imaging IOB e a ID Chip Contact Board.").',
+    'citação exata SÓ para códigos/números/nomes, com o nome da peça do trecho': 'A cópia exata vale só para códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu: escreva como no trecho, junto com o nome da peça ou função que aparece com o número. Nunca associe um número a outra peça ou função. O restante do texto do trecho vai só em português, sem o original ao lado.',
+    'idioma: sempre português do Brasil': '- Responda sempre em português do Brasil.',
+    'só a 1ª linha leva o original; o resto só em português, sem "inglês (tradução)"': 'Só a primeira linha leva o texto original do manual: "<código> <descrição do manual> (<tradução>)". Em todas as outras linhas (descrição, causas, passos, observações) escreva só em português: não copie a frase em inglês e não ponha tradução entre parênteses',
+    'exemplo errado/certo do formato': '(errado: "Controller stalled (Controlador travado)"; certo: "Controlador travado")',
+    'nomes de peças/placas/conectores/sinais e menus ficam como no manual, sem parênteses': 'Ficam exatamente como no manual, sem traduzir e sem tradução entre parênteses: códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu (ex.: "Reconecte os conectores entre a Imaging IOB e a ID Chip Contact Board.").',
     'texto simples, sem markdown': 'Texto simples, sem markdown: não use **, __, #, ##, crases nem tabelas.',
     'títulos curtos em linha própria; listas com • ou números': 'Títulos curtos em linha própria (ex.: "Causas:", "Solução:"); listas com • ou com números (1., 2., 3.).',
     'precedência sobre idioma/formato de instruções anteriores': 'Se alguma instrução anterior pedir outro idioma ou formato (inclusive copiar o texto do manual como está ou usar markdown), siga estas regras.',
@@ -1005,6 +1007,12 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   check('sem "manual físico" (o técnico consulta o PDF no app)', /manual f[ií]sico/.test(fi), false);
   check('não incentiva mais tabelas ("Use tabelas onde couber")', fi.includes('Use tabelas onde couber'), false);
   check('regra antiga de cópia literal ("copie exatamente como está") removida', fi.includes('copie exatamente como está'), false);
+  // Formato só em português (decisão do Maycon): nenhuma regra antiga que permita o original fora da 1ª linha
+  check('regra antiga "Traduza para o português a descrição…" removida', fi.includes('Traduza para o português a descrição do código'), false);
+  check('regra antiga "O restante … vai traduzido para o português." removida', fi.includes('O restante do texto do trecho vai traduzido para o português.'), false);
+  check('o padrão "(<tradução>)" aparece só na regra da 1ª linha (2 vezes: IDIOMA e TAMANHO)', (fi.match(/\(<tradução>\)/g) || []).length, 2);
+  check('IDIOMA vem antes de PRECEDÊNCIA e a regra de idioma fica na seção IDIOMA',
+    fi.indexOf('IDIOMA:') < fi.indexOf('Só a primeira linha leva o texto original') && fi.indexOf('Só a primeira linha leva o texto original') < fi.indexOf('FORMATO (o app mostra texto puro):'), true);
   check('PRECEDÊNCIA é a última seção do FORMAT_INSTRUCTION (vem depois do prompt do app)',
     fi.trimEnd().split('\n').slice(-2)[0] === 'PRECEDÊNCIA:', true);
   // Nenhum pedido de markdown no servidor: a única menção a markdown/negrito/tabela é a proibição
