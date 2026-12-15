@@ -73,6 +73,15 @@ const STOPWORDS = new Set([
   'before','during','press','select','open','close','make','sure','you','your',
   'all','any','new','page','figure','table','step','section','chapter',
   'product','information','available','provides','refer',
+  // Conversa (continuação/cortesia) e "não" com acento: sozinhas não são assunto técnico.
+  // Sem isso, "continue", "depois", "não entendi", "bom dia" abriam o selo "● Manual" com
+  // trechos sem relação (uma palavra qualquer que exista em algum trecho já passava no gate).
+  'não','continue','continua','continuar','continuando','depois','melhor','explique','explica',
+  'explicar','entendi','entender','detalhe','detalhar','detalhes','passo','passos','resposta',
+  'resuma','resumo','novo','nova','restante','próximo','proximo','próxima','proxima','sobre',
+  'isso','aquilo','agora','quem','bom','boa','dia','tarde','noite','olá','ola','obrigado',
+  'obrigada','valeu','tchau','okay','parou','entendo','entendido','repete','repita','repetir',
+  'tenta','tente','tentar','novamente','favor',
 ]);
 
 function normalize(w) { return SYNONYMS[w] || w; }
@@ -86,6 +95,11 @@ function tokenize(text) {
     .filter(w => !STOPWORDS.has(w))
     .map(normalize);
   return [...words, ...errCodes, ...partNums];
+}
+
+// Termos de assunto da pergunta (sem stopwords): vazio = mensagem sem assunto técnico.
+export function queryTerms(query) {
+  return tokenize(query);
 }
 
 function bigrams(tokens) {

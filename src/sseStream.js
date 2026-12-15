@@ -45,8 +45,9 @@ export function initialStreamState() {
 // Aviso no fim da bolha quando o backend avisa que a IA parou pelo limite de tamanho
 // (done {truncated:true} no SSE, ou truncated:true no JSON). Sem isso a resposta
 // parecia completa, mas faltava o fim (ex.: os últimos passos do procedimento).
-// "Continue" sozinho não acha trechos no manual (cai em "ASSUNTO NÃO LOCALIZADO"), por isso o
-// aviso pede para repetir a pergunta com o código e só a parte que faltou.
+// "Continue" sozinho herda a busca da última pergunta anterior com assunto (resolveSearchQuery em
+// src/chatPrompt.js), mas só enquanto ela está no histórico (2 pares) e a IA não sabe exatamente
+// onde parou. Por isso o aviso pede para repetir a pergunta com o código e só a parte que faltou.
 export const TRUNCATED_NOTE = '⚠ Resposta cortada pelo limite de tamanho. Para ver o restante, repita a pergunta pedindo só a parte que faltou (ex.: "SC370-03: só os ajustes após o reparo").';
 
 // Texto final da bolha: o que chegou + a nota. Nunca duplica a nota. (Resposta vazia o backend
