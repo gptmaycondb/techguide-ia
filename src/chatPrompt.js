@@ -91,7 +91,7 @@ export function decideGrounding({ baseFound, errorChunks, codeLookup }) {
 export const CODE_NOT_FOUND_INSTRUCTION = codes =>
   `\n\nCÓDIGO NÃO LOCALIZADO: ${codes.join(', ')} NÃO consta nos manuais indexados deste equipamento. ` +
   'Nenhum trecho do manual foi enviado. Responda que o código não foi localizado nos manuais deste equipamento, ' +
-  'peça para o usuário conferir a digitação exatamente como aparece no painel e sugira consultar o service manual físico. ' +
+  'peça para o usuário conferir a digitação exatamente como aparece no painel e sugira consultar o service manual (PDF na aba Manuais). ' +
   'Responda em no máximo 3 linhas, sem nada além disso. ' +
   'NÃO invente descrição, causas, procedimento, part numbers nem valores para esse código, nem marcando como (Complemento), ' +
   'e NÃO sugira códigos alternativos nem liste famílias de códigos.';
@@ -101,7 +101,7 @@ export const NOT_FOUND_INSTRUCTION =
   'Nenhum trecho do manual foi enviado. Comece informando que a informação não foi localizada nos manuais deste equipamento. ' +
   'Depois, se couber, dê apenas orientação geral curta marcada como (Complemento), sem números específicos ' +
   '(part numbers, SPs, valores elétricos ou de ajuste, códigos de erro, porcentagens, páginas, caminhos de menu), ' +
-  'e sugira consultar o manual físico ou reformular a busca. Resposta curta: até cerca de 8 linhas.';
+  'e sugira consultar o service manual (PDF na aba Manuais) ou reformular a busca. Resposta curta: até cerca de 8 linhas.';
 
 export const GROUNDED_INSTRUCTION = '\n\nResponda baseando-se nos trechos acima.';
 

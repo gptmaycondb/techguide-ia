@@ -841,6 +841,8 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
     'não preenche seção com suposições': 'não preencha seção com suposições.',
   };
   for (const [label, text] of Object.entries(RULES)) check(`regra: ${label}`, fi.includes(text), true);
+  check('não localizado: sugere o service manual em PDF na aba Manuais', fi.includes('sugira consultar o service manual (PDF na aba Manuais). Nada além disso.'), true);
+  check('sem "manual físico" (o técnico consulta o PDF no app)', /manual f[ií]sico/.test(fi), false);
   check('não incentiva mais tabelas ("Use tabelas onde couber")', fi.includes('Use tabelas onde couber'), false);
   check('regra antiga de cópia literal ("copie exatamente como está") removida', fi.includes('copie exatamente como está'), false);
   check('PRECEDÊNCIA é a última seção do FORMAT_INSTRUCTION (vem depois do prompt do app)',
