@@ -303,6 +303,81 @@ function isProviderRateLimit(error) {
     || error?.statusCode === 429
     || /(?:429|rate.?limit|quota|resource_exhausted)/i.test(error?.message || '');
 }
+
+// ── Falhas do provedor de IA — copiados VERBATIM de backend/server.js ──
+const EMPTY_RESPONSE_MESSAGE = 'A IA não gerou resposta — tente de novo.';
+const RATE_LIMIT_MESSAGE = 'Serviço de IA temporariamente indisponível. Tente em instantes.';
+const PROVIDER_NAMES = { gemini: 'Gemini', claude: 'Claude', 'claude-opus': 'Claude', openai: 'OpenAI' };
+
+function geminiDailyResetHourBrasilia(now = new Date()) {
+  const la = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const part = type => Number(la.find(p => p.type === type).value);
+  for (const offsetHours of [7, 8]) {
+    const candidate = new Date(Date.UTC(part('year'), part('month') - 1, part('day') + 1, offsetHours));
+    const laTime = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).format(candidate);
+    if (laTime === '00:00') {
+      return Number(new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23',
+      }).format(candidate));
+    }
+  }
+  return null;
+}
+
+function classifyProviderError(err) {
+  const status = Number(err?.status || err?.statusCode) || null;
+  const raw = String(err?.message || '');
+  if (err?.code === 'empty_response') return 'empty';
+  if (err?.code === 'client_disconnected') return 'disconnected';
+  if (isProviderRateLimit(err)) {
+    if (/PerDay/.test(raw)) return 'quota_day';
+    if (/PerMinute/.test(raw)) return 'quota_minute';
+    return 'rate_limit';
+  }
+  if (status === 401 || status === 403 || /API_KEY|API key/i.test(raw)) return 'not_configured';
+  if (status && status >= 400 && status < 500) return 'other';
+  if (err?.code === 'stream_interrupted') return 'transient';
+  if ((status && status >= 500) ||
+      /Incomplete JSON segment|terminated|ECONNRESET|socket hang up|overloaded|UNAVAILABLE|fetch failed/i.test(raw)) {
+    return 'transient';
+  }
+  return 'other';
+}
+
+function shouldRetryProvider(ctx) {
+  const { kind, err, provider, attempt, sentChars, disconnected } = ctx;
+  if (attempt !== 1 || sentChars > 0 || disconnected || kind !== 'transient') return false;
+  if ((provider === 'claude' || provider === 'claude-opus') && (err?.status || err?.statusCode)) return false;
+  return true;
+}
+
+function providerErrorEvent(kind, provider, sentChars, now = new Date()) {
+  const name = PROVIDER_NAMES[provider] || 'provedor de IA';
+  if (sentChars > 0 && kind !== 'disconnected') {
+    return { status: 502, error: 'provider_interrupted', message: `O ${name} interrompeu a resposta — tente de novo.` };
+  }
+  if (kind === 'transient') {
+    return { status: 503, error: 'provider_unavailable', message: `O ${name} não conseguiu responder agora — tente de novo.` };
+  }
+  if (kind === 'quota_day') {
+    const hour = geminiDailyResetHourBrasilia(now);
+    return { status: 429, error: 'provider_quota_day', message: `O limite grátis do ${name} acabou por hoje. ` +
+      (hour === null ? 'Tente amanhã ou use o Claude.' : `Volta às ${hour}h (horário de Brasília). Até lá, use o Claude.`) };
+  }
+  if (kind === 'quota_minute') {
+    return { status: 429, error: 'provider_quota_minute', message: `Muitas perguntas seguidas no ${name}. Espere 1 minuto e tente de novo.` };
+  }
+  if (kind === 'rate_limit') return { status: 429, error: 'provider_rate_limit', message: RATE_LIMIT_MESSAGE };
+  if (kind === 'empty') return { status: 502, error: 'empty_response', message: EMPTY_RESPONSE_MESSAGE };
+  if (kind === 'not_configured') {
+    return { status: 500, error: 'provider_not_configured', message: `O ${name} não está configurado no servidor. Troque o modelo de IA no menu.` };
+  }
+  return { status: 500, error: 'provider_failed', message: `Não foi possível obter a resposta do ${name} — tente de novo.` };
+}
 // ─────────────────────────────────────────────────────────────────────────────
 
 let pass = 0, fail = 0;
@@ -365,6 +440,10 @@ console.log('[Sync guard] funções puras devem ser idênticas a backend/server.
     'confirmUsage',
     'releaseUsage',
     'isProviderRateLimit',
+    'geminiDailyResetHourBrasilia',
+    'classifyProviderError',
+    'shouldRetryProvider',
+    'providerErrorEvent',
   ]) {
     const srcNorm  = normalize(extractFn(srcServer, fnName));
     const testNorm = normalize(extractFn(testSelf, fnName));
@@ -720,6 +799,87 @@ console.log('\n[Usage] reserva, confirmação, estorno, retry, concorrência e e
   check('desconexão antes de completar entra no estorno',
     srcServer.includes('client_disconnected_before_completion')
       && srcServer.includes("res.on('close'"), true);
+}
+
+
+console.log('\n[Falhas da IA] classificação, nova tentativa, mensagens em português, hora do limite diário');
+{
+  const checkObj = (label, result, expected) => check(label, JSON.stringify(result), JSON.stringify(expected));
+  const extractFnSrc = name => srcServer.slice(srcServer.indexOf(`function ${name}(`), srcServer.indexOf('async function callClaude('));
+  // Constantes iguais às do server.js
+  for (const c of [
+    "const EMPTY_RESPONSE_MESSAGE = 'A IA não gerou resposta — tente de novo.';",
+    "const RATE_LIMIT_MESSAGE = 'Serviço de IA temporariamente indisponível. Tente em instantes.';",
+    "const PROVIDER_NAMES = { gemini: 'Gemini', claude: 'Claude', 'claude-opus': 'Claude', openai: 'OpenAI' };",
+    'const CHAT_RETRY_DELAY_MS = 1000;',
+  ]) check(`server.js: ${c.slice(0, 60)}`, srcServer.includes(c), true);
+
+  // Hora calculada: meia-noite do Pacífico em Brasília
+  check('limite diário volta às 5h em dezembro (horário padrão dos EUA)', geminiDailyResetHourBrasilia(new Date('2026-12-15T09:53:00Z')), 5);
+  check('limite diário volta às 4h em julho (horário de verão dos EUA)', geminiDailyResetHourBrasilia(new Date('2026-07-15T12:00:00Z')), 4);
+  check('às 23h de Brasília em dezembro: ainda 5h (dia seguinte)', geminiDailyResetHourBrasilia(new Date('2026-12-16T02:00:00Z')), 5);
+  check('dia da mudança para o horário de verão nos EUA (08/03/2026): 4h', geminiDailyResetHourBrasilia(new Date('2026-03-08T12:00:00Z')), 4);
+  check('dia da volta ao horário padrão nos EUA (01/11/2026): 5h', geminiDailyResetHourBrasilia(new Date('2026-11-01T12:00:00Z')), 5);
+  check('mensagem PerDay usa a hora calculada (julho → 4h)',
+    providerErrorEvent('quota_day', 'gemini', 0, new Date('2026-07-15T12:00:00Z')).message,
+    'O limite grátis do Gemini acabou por hoje. Volta às 4h (horário de Brasília). Até lá, use o Claude.');
+  check('mensagem PerDay em dezembro → 5h',
+    providerErrorEvent('quota_day', 'gemini', 0, new Date('2026-12-15T09:53:00Z')).message,
+    'O limite grátis do Gemini acabou por hoje. Volta às 5h (horário de Brasília). Até lá, use o Claude.');
+  check('texto da mensagem não tem a hora fixa', /Volta às 5h|Volta às 4h/.test(extractFnSrc('providerErrorEvent')), false);
+
+  // Classificador
+  const quota = id => ({ status: 429, message: `{"error":{"code":429,"details":[{"violations":[{"quotaId":"${id}"}]}]}}` });
+  const C = [
+    ['429 PerDay', quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier'), 'quota_day'],
+    ['429 PerMinute', quota('GenerateRequestsPerMinutePerProjectPerModel-FreeTier'), 'quota_minute'],
+    ['429 sem quotaId', { status: 429, message: 'Resource has been exhausted' }, 'rate_limit'],
+    ['Incomplete JSON segment', new Error('Incomplete JSON segment at the end'), 'transient'],
+    ['conexão cortada (terminated)', new TypeError('terminated'), 'transient'],
+    ['HTTP 503', { status: 503, message: '{"error":{"code":503,"status":"UNAVAILABLE"}}' }, 'transient'],
+    ['HTTP 500', { status: 500, message: 'internal' }, 'transient'],
+    ['Claude 529 overloaded', { status: 529, message: '529 overloaded_error' }, 'transient'],
+    ['Claude overloaded no stream (sem status)', new Error('{"type":"error","error":{"type":"overloaded_error"}}'), 'transient'],
+    ['stream sem finishReason', Object.assign(new Error('gemini_stream_without_finish_reason'), { code: 'stream_interrupted' }), 'transient'],
+    ['HTTP 400', { status: 400, message: 'INVALID_ARGUMENT' }, 'other'],
+    ['HTTP 404 com "overloaded" no texto continua 4xx', { status: 404, message: 'overloaded' }, 'other'],
+    ['HTTP 401', { status: 401, message: 'unauthorized' }, 'not_configured'],
+    ['chave ausente', new Error('GEMINI_API_KEY is not set'), 'not_configured'],
+    ['resposta vazia', Object.assign(new Error('x'), { code: 'empty_response' }), 'empty'],
+    ['app desconectou', Object.assign(new Error('x'), { code: 'client_disconnected' }), 'disconnected'],
+    ['erro desconhecido', new Error('algo estranho'), 'other'],
+  ];
+  for (const [label, err, kind] of C) check(`classifica: ${label} → ${kind}`, classifyProviderError(err), kind);
+
+  // Nova tentativa: só 1, só passageira, só sem texto, só com o app conectado; Claude só erro dentro do stream
+  const base = { kind: 'transient', err: new Error('Incomplete JSON segment at the end'), provider: 'gemini', attempt: 1, sentChars: 0, disconnected: false };
+  check('tenta de novo: Gemini passageira, sem texto, 1ª tentativa', shouldRetryProvider(base), true);
+  check('não tenta uma 3ª vez (attempt 2)', shouldRetryProvider({ ...base, attempt: 2 }), false);
+  check('não tenta depois de texto', shouldRetryProvider({ ...base, sentChars: 5 }), false);
+  check('não tenta com o app desconectado', shouldRetryProvider({ ...base, disconnected: true }), false);
+  for (const kind of ['quota_day', 'quota_minute', 'rate_limit', 'other', 'not_configured', 'empty', 'disconnected'])
+    check(`não tenta: ${kind}`, shouldRetryProvider({ ...base, kind }), false);
+  check('Gemini HTTP 503: tenta de novo (o SDK do Gemini não repete)', shouldRetryProvider({ ...base, err: { status: 503 } }), true);
+  check('Claude HTTP 529: não tenta (o SDK do Claude já repete)', shouldRetryProvider({ ...base, provider: 'claude', err: { status: 529 } }), false);
+  check('Claude erro dentro do stream: tenta de novo', shouldRetryProvider({ ...base, provider: 'claude' }), true);
+
+  // Mensagens ao app: sempre português, nunca o texto cru
+  const ev = (kind, provider = 'gemini', sent = 0) => providerErrorEvent(kind, provider, sent);
+  checkObj('passageira sem texto (Gemini)', ev('transient'), { status: 503, error: 'provider_unavailable', message: 'O Gemini não conseguiu responder agora — tente de novo.' });
+  check('passageira sem texto (Claude Opus)', ev('transient', 'claude-opus').message, 'O Claude não conseguiu responder agora — tente de novo.');
+  checkObj('qualquer falha depois de texto → interrompida', ev('other', 'gemini', 10), { status: 502, error: 'provider_interrupted', message: 'O Gemini interrompeu a resposta — tente de novo.' });
+  checkObj('PerMinute', ev('quota_minute'), { status: 429, error: 'provider_quota_minute', message: 'Muitas perguntas seguidas no Gemini. Espere 1 minuto e tente de novo.' });
+  checkObj('429 sem quotaId → mensagem genérica de limite que já existia', ev('rate_limit'), { status: 429, error: 'provider_rate_limit', message: 'Serviço de IA temporariamente indisponível. Tente em instantes.' });
+  checkObj('vazia → empty_response de antes', ev('empty'), { status: 502, error: 'empty_response', message: 'A IA não gerou resposta — tente de novo.' });
+  check('não configurado', ev('not_configured').message, 'O Gemini não está configurado no servidor. Troque o modelo de IA no menu.');
+  checkObj('outros → genérica em português', ev('other'), { status: 500, error: 'provider_failed', message: 'Não foi possível obter a resposta do Gemini — tente de novo.' });
+  check('provider desconhecido → "provedor de IA"', ev('transient', 'xyz').message, 'O provedor de IA não conseguiu responder agora — tente de novo.');
+
+  // Rota: D só no Gemini, regra "nenhum pedaço"; nova tentativa com ": retry"; texto cru só no log
+  check('D: só Gemini e sem finishReason em nenhum pedaço', srcServer.includes("if (provider === 'gemini' && !result.stopReason) {") && srcServer.includes('if (reason) stopReason = reason;'), true);
+  check('nova tentativa escreve ": retry" antes de esperar', srcServer.includes("res.write(': retry\\n\\n');"), true);
+  check('catch manda ao app o message do providerErrorEvent (não err.message)',
+    srcServer.includes('const { status, error, message } = providerErrorEvent(kind, provider, sentChars);'), true);
 }
 
 console.log('\n[Provider 429] cota global não é mascarada como erro genérico');

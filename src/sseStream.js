@@ -1,4 +1,12 @@
 // Leitura do stream SSE do /chat — funções puras, testáveis em Node (scripts/test_findability.js).
+import { INTERRUPTED_NOTE } from './conversationState.js';
+
+// Erros que o servidor já manda com a mensagem pronta em português: o app mostra o message como
+// veio (sem o "Erro: " do friendlyError). O texto cru do provedor fica só no log do servidor.
+export const SERVER_TEXT_ERRORS = new Set([
+  'provider_unavailable', 'provider_interrupted', 'provider_quota_day', 'provider_quota_minute',
+  'provider_not_configured', 'provider_failed', 'empty_response',
+]);
 
 // Parser SSE puro — extrai eventos de um trecho de texto SSE.
 // Puro (sem side-effects): testável fora do componente e compartilhado entre
@@ -66,8 +74,15 @@ export function reduceSseEvents(state, events, errorText) {
         ? { unlimited: true }
         : { used: ev.used, limit: ev.limit, remaining: ev.remaining };
     } else if (ev.type === 'error') {
+      // Falha depois de já ter chegado texto: mantém o texto e acrescenta a nota de interrompida
+      // (fica como erro, fora do histórico). Sem texto: a mensagem de erro.
+      if (s.sawText && !s.doneReceived) {
+        s.text = `${s.text.trim()}\n\n${INTERRUPTED_NOTE}`;
+        s.interrupted = true;
+      } else {
+        s.text = errorText(ev);
+      }
       s.doneReceived = true;
-      s.text = errorText(ev);
       s.isError = true;
       s.streaming = false;
     }
@@ -82,6 +97,7 @@ export function applyStreamState(msg, s, grounding) {
     text: s.truncated && !s.isError ? withTruncatedNote(s.text) : s.text,
     ...(s.streaming ? {} : { streaming: false }),
     ...(s.isError ? { isError: true } : {}),
+    ...(s.interrupted ? { interrupted: true } : {}),
     ...(s.grounded ? { source: grounding.source, fromManual: grounding.fromManual } : {}),
   };
 }
