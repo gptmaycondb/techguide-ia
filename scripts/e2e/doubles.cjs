@@ -89,6 +89,11 @@ function geminiFailure(s, n) {
   // Nova tentativa: 1ª chamada falha antes de qualquer texto, 2ª dá certo
   if (s === 'g_fail_once') return n === 1 ? streamOf([G_PARTIAL]) : G_OK();
   if (s === 'g_nofinish_once') return n === 1 ? streamOf([`data: ${JSON.stringify({ candidates: [{ content: { parts: [], role: 'model' }, index: 0 }] })}\r\n\r\n`]) : G_OK();
+  // Resposta grande (≈1 MB em 2000 pedaços), normal
+  if (s === 'g_big') return streamOf([...Array.from({ length: 2000 }, (_, i) => gtext(`pedaço ${i} ${'x'.repeat(500)} `)),
+    gtext('fim', { finishReason: 'STOP' })], { gapMs: 0 });
+  // Pedaços lentos depois de texto (o app desconecta no meio) e depois pedaço cortado
+  if (s === 'g_slow_partial_after') return streamOf([gtext('Passo 1 do GEMINI. '), 400, gtext('Passo 2. '), 400, G_PARTIAL]);
   // Falha lenta (o app desconecta antes)
   if (s === 'g_slow_fail_before') return streamOf([600, G_PARTIAL]);
   return null;

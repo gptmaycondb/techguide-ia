@@ -1045,5 +1045,173 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   check('Gemini: corpo HTTP tem todas as regras novas', missing('gemini').join(' | '), '');
 }
 
+// ── Cauda do stream do Gemini (PR1: erro real por trás do "Incomplete JSON") ──
+// Roda o código REAL do server.js (extraído do arquivo, não copiado) com um fetch falso
+// por baixo: nada sai para a rede.
+console.log('\n[Cauda do Gemini] embrulho do fetch só no callGemini e só no host do Gemini');
+{
+  const { AsyncLocalStorage } = await import('node:async_hooks');
+  const fnSrc = name => {
+    const start = srcServer.search(new RegExp(`function\\s+${name}\\b`));
+    if (start === -1) throw new Error(`${name} não achada no server.js`);
+    let depth = 0, i = srcServer.indexOf('{', start);
+    for (; i < srcServer.length; i++) {
+      if (srcServer[i] === '{') depth++;
+      else if (srcServer[i] === '}' && --depth === 0) break;
+    }
+    return srcServer.slice(start, i + 1);
+  };
+  const constOf = name => (new RegExp(`const ${name} = ([^;]+);`).exec(srcServer) || [])[1];
+  const enc = s => new TextEncoder().encode(s);
+  const calls = [];
+  let nextBody = null;
+  let cancelReason;
+  const baseFetch = async (input) => {
+    calls.push(String(input));
+    const parts = nextBody || [enc('ok')];
+    return new Response(new ReadableStream({
+      async pull(c) { if (!parts.length) { c.close(); return; } const p = parts.shift(); if (p instanceof Error) c.error(p); else c.enqueue(p); },
+      cancel(r) { cancelReason = r; },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const sandboxGlobal = { fetch: baseFetch };
+  const factory = new Function('globalThis', 'AsyncLocalStorage', 'Buffer', 'TransformStream', 'Response', 'URL', `
+    const GEMINI_HOST = ${constOf('GEMINI_HOST')};
+    const GEMINI_TAIL_BYTES = ${constOf('GEMINI_TAIL_BYTES')};
+    const GEMINI_REST_LOG_CHARS = ${constOf('GEMINI_REST_LOG_CHARS')};
+    const geminiTapScope = new AsyncLocalStorage();
+    ${fnSrc('createTailTap')}
+    ${fnSrc('installGeminiTailTap')}
+    ${fnSrc('describeGeminiRest')}
+    return { geminiTapScope, createTailTap, installGeminiTailTap, describeGeminiRest, GEMINI_TAIL_BYTES };`);
+  const T = factory(sandboxGlobal, AsyncLocalStorage, Buffer, TransformStream, Response, URL);
+  T.installGeminiTailTap();
+  const wrapped = sandboxGlobal.fetch;
+  T.installGeminiTailTap();
+  check('instalar 2× não embrulha 2× (mesma função)', sandboxGlobal.fetch === wrapped && wrapped.geminiTailTap === true, true);
+  check('server.js instala o embrulho uma vez, no carregamento', (srcServer.match(/^installGeminiTailTap\(\);$/gm) || []).length, 1);
+  check('callGemini roda o SDK dentro do escopo (geminiTapScope.run)', /await geminiTapScope\.run\(scope, async \(\) => \{\s*const chat = ai\.chats\.create/.test(srcServer), true);
+
+  const readAll = async res => Buffer.concat(await (async () => { const out = []; for await (const c of res.body) out.push(Buffer.from(c)); return out; })());
+  const G = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse';
+
+  // Fora do callGemini: a MESMA resposta (objeto idêntico), para qualquer host.
+  const others = ['https://api.anthropic.com/v1/messages', 'https://firestore.googleapis.com/v1/projects/x',
+    'https://identitytoolkit.googleapis.com/v1/x', 'https://raw.githubusercontent.com/a/b/main/x.json', G];
+  let identical = 0;
+  {
+    let underlying; const s = { fetch: async i => (underlying = await baseFetch(i)) };
+    factory(s, AsyncLocalStorage, Buffer, TransformStream, Response, URL).installGeminiTailTap();
+    for (const u of others) { const r = await s.fetch(u); if (r === underlying) identical++; }
+  }
+  check('fora do callGemini: Anthropic, Firebase, GitHub e até o Google recebem a resposta original (mesmo objeto)', identical, others.length);
+
+  // Dentro do callGemini, outro host: também intocado.
+  {
+    let underlying; const s = { fetch: async i => (underlying = await baseFetch(i)) };
+    const T3 = factory(s, AsyncLocalStorage, Buffer, TransformStream, Response, URL); T3.installGeminiTailTap();
+    let same = 0;
+    for (const u of others.slice(0, 4)) {
+      await T3.geminiTapScope.run({ tap: null }, async () => { const r = await s.fetch(u); if (r === underlying) same++; });
+    }
+    check('dentro do callGemini, outros hosts (Anthropic/Firebase/GitHub): resposta original, sem cauda', same, 4);
+  }
+
+  // Dentro do callGemini, host do Gemini: bytes iguais e cauda = últimos 2048 bytes.
+  {
+    const big = Array.from({ length: 1000 }, (_, i) => enc(`data: {"candidates":[{"content":{"parts":[{"text":"pedaço ${i} ${'x'.repeat(5000)}"}]}}]}\r\n\r\n`));
+    const expected = Buffer.concat(big.map(b => Buffer.from(b)));
+    nextBody = big.slice();
+    const scope = { tap: null };
+    let maxTail = 0, got;
+    await T.geminiTapScope.run(scope, async () => {
+      const r = await sandboxGlobal.fetch(G);
+      const out = [];
+      for await (const c of r.body) { out.push(Buffer.from(c)); maxTail = Math.max(maxTail, scope.tap.tail().length); }
+      got = Buffer.concat(out);
+    });
+    check(`resposta grande (${(expected.length / 1e6).toFixed(1)} MB em 1000 pedaços): o SDK recebe os mesmos bytes`, got.equals(expected), true);
+    check('memória limitada: a cauda nunca passa de 2048 bytes durante a leitura', maxTail <= T.GEMINI_TAIL_BYTES && maxTail === 2048, true);
+    check('cauda = exatamente os últimos 2048 bytes', scope.tap.tail().equals(expected.subarray(expected.length - 2048)), true);
+    const backing = scope.tap.tail().buffer.byteLength;
+    check('cauda não segura o buffer grande por trás (cópia própria)', backing <= 8192, true);
+  }
+  {
+    // Um único pedaço de 3 MB
+    nextBody = [new Uint8Array(3 * 1024 * 1024).fill(97)];
+    const scope = { tap: null };
+    await T.geminiTapScope.run(scope, async () => { await readAll(await sandboxGlobal.fetch(G)); });
+    check('pedaço único de 3 MB: cauda = 2048 bytes', scope.tap.tail().length, 2048);
+  }
+
+  // Cancelamento: quem lê cancela → o stream de origem é cancelado (sem leitura pendurada).
+  {
+    cancelReason = undefined;
+    nextBody = [enc('data: {"a":1}\r\n\r\n'), enc('data: {"a":2}\r\n\r\n'), enc('data: {"a":3}\r\n\r\n')];
+    await T.geminiTapScope.run({ tap: null }, async () => {
+      const r = await sandboxGlobal.fetch(G);
+      const reader = r.body.getReader();
+      await reader.read();
+      await reader.cancel(new Error('app desconectou'));
+    });
+    await new Promise(res => setTimeout(res, 10));
+    check('cancelar a leitura cancela o stream de origem (mesmo motivo)', cancelReason?.message, 'app desconectou');
+  }
+  // Erro de rede no meio: chega igual ao SDK (a classificação "terminated" continua valendo).
+  {
+    nextBody = [enc('data: {"a":1}\r\n\r\n'), new TypeError('terminated')];
+    let caught;
+    await T.geminiTapScope.run({ tap: null }, async () => {
+      try { await readAll(await sandboxGlobal.fetch(G)); } catch (e) { caught = e; }
+    });
+    check('conexão cortada: o mesmo erro (TypeError "terminated") chega a quem lê', `${caught?.name}:${caught?.message}`, 'TypeError:terminated');
+  }
+
+  // SDK real (@google/genai) por cima do embrulho: mesmo erro e mesmo texto de antes.
+  {
+    const realFetch = globalThis.fetch;
+    const runSdk = async parts => {
+      nextBody = parts.map(p => (p instanceof Error ? p : enc(p)));
+      const scope = { tap: null }; let text = ''; let err = null;
+      globalThis.fetch = (...a) => sandboxGlobal.fetch(...a);
+      try {
+        await T.geminiTapScope.run(scope, async () => {
+          const ai = new GoogleGenAI({ apiKey: 'fake-key-for-local-validation' });
+          const s = await ai.chats.create({ model: 'gemini-2.5-flash', history: [] }).sendMessageStream({ message: 'oi' });
+          for await (const c of s) text += c.text || '';
+        });
+      } catch (e) { err = e; } finally { globalThis.fetch = realFetch; }
+      return { text, err, scope };
+    };
+    const okText = 'data: {"candidates":[{"content":{"parts":[{"text":"Passo 1. "}],"role":"model"},"index":0}]}\r\n\r\n';
+    const G503 = '{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}';
+    const a = await runSdk([okText, G503.slice(0, 30), G503.slice(30)]);
+    const rest = T.describeGeminiRest(a.scope.tap.tail().toString('utf8'), false);
+    check('SDK real: texto antes da quebra chega igual', a.text, 'Passo 1. ');
+    check('SDK real: o erro continua "Incomplete JSON segment at the end"', a.err?.message, 'Incomplete JSON segment at the end');
+    check('cauda mostra o erro real do Google', rest, ` restLen=${G503.length} startsWithData=não rest=${G503}`);
+    const PARTIAL = 'data: {"candidates":[{"content":{"parts":[{"text":"Pas';
+    const b = await runSdk([okText, PARTIAL]);
+    const restB = T.describeGeminiRest(b.scope.tap.tail().toString('utf8'), false);
+    check('pedaço de resposta cortado: só tamanho, sem o texto', restB, ` restLen=${PARTIAL.length} startsWithData=sim`);
+  }
+
+  // describeGeminiRest (pura)
+  const D = T.describeGeminiRest;
+  check('rest vazio (stream terminou no delimitador)', D('data: {"a":1}\r\n\r\n', false), ' restLen=0 startsWithData=não');
+  check('JSON de erro longo: corta em 300 caracteres',
+    D(`data: {"a":1}\n\n{"error":{"code":500,"message":"${'m'.repeat(600)}"}}`, false).split(' rest=')[1].length, 300);
+  check('texto da resposta que contém "error": (escapado) NÃO é logado',
+    D('data: {"candidates":[{"content":{"parts":[{"text":"o campo \\"error\\": aparece', false).includes(' rest='), false);
+  check('erro misturado com "candidates" NÃO é logado',
+    D('data: {"candidates":[],"error":{"code":500}', false).includes(' rest='), false);
+  check('sem delimitador e cauda cheia → restLen com "+" (resto maior que a cauda)',
+    D('x'.repeat(2048), true), ' restLen=2048+ startsWithData=não');
+  check('quebras de linha do JSON de erro viram espaço (1 linha de log)',
+    D('data: {}\n\n{\n  "error": {\n    "code": 503\n  }\n}\n', false), ` restLen=${'{\n  "error": {\n    "code": 503\n  }\n}\n'.length} startsWithData=não rest={ "error": { "code": 503 } }`);
+  check('só no "Incomplete JSON": callGemini testa a mensagem antes de descrever a cauda',
+    srcServer.includes("if (scope.tap && /Incomplete JSON segment/.test(String(e.message))) {"), true);
+}
+
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
 process.exit(fail > 0 ? 1 : 0);
