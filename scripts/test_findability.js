@@ -1948,6 +1948,15 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
   const rxSearch = rxOf(srcSearchFn.slice(0, srcSearchFn.indexOf('const direct')));
   t('extractErrorCodes usa os mesmos 4 regex de searchErrorCode', rxSearch.length === 4 && JSON.stringify(rxOf(srcPrompt)) === JSON.stringify(rxSearch));
 
+  // "manual físico" → PDF na aba Manuais (o técnico consulta o PDF no app, não um manual impresso)
+  {
+    const codeNF = P.CODE_NOT_FOUND_INSTRUCTION(['SC999-77']);
+    t('código não localizado: sugere o service manual (PDF na aba Manuais), sem "físico"',
+      codeNF.includes('sugira consultar o service manual (PDF na aba Manuais). ') && !/f[ií]sico/.test(codeNF));
+    t('assunto não localizado: sugere o service manual (PDF na aba Manuais) ou reformular, sem "físico"',
+      P.NOT_FOUND_INSTRUCTION.includes('sugira consultar o service manual (PDF na aba Manuais) ou reformular a busca.') && !/f[ií]sico/.test(P.NOT_FOUND_INSTRUCTION));
+  }
+
   // Montagem do prompt no ChatScreen passa pelo módulo (sem bloco de contexto inline)
   t('ChatScreen monta prompt e selo via assembleChatContext (sem bloco inline)',
     srcChatJs.includes('const { systemPrompt, chunks, foundInManual } = assembleChatContext({') && !srcChatJs.includes('noChunksMsg') && !srcChatJs.includes("'\\n\\nTRECHOS DO MANUAL"));
@@ -2098,7 +2107,7 @@ console.log('\n[data.js prompts] sem pedido de resposta longa; ação por públi
         tech.includes('verificacao de recuperacao e ajustes apos o reparo (SPs) quando os trechos trouxerem'));
     }
     t(`${m.id}: mantém "nao invente" e consulta ao manual`,
-      /NUNCA invente/.test(tech) && /Nao invente informacoes/.test(user) && tech.includes('service manual fisico'));
+      /NUNCA invente/.test(tech) && /Nao invente informacoes/.test(user) && tech.includes('deve ser consultado no service manual (PDF na aba Manuais).') && !tech.includes('fisico'));
   }
   t('USER_MODES.tech.promptSuffix sem "completos" (não usado hoje, alinhado)', !D.USER_MODES.tech.promptSuffix.includes('complet'));
 }
