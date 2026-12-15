@@ -14,7 +14,7 @@
 // - AppState por REQUISIÇÃO: inscreve ao começar, remove ao terminar. O timeout de
 //   inatividade continua pausando em segundo plano mesmo se o ChatScreen desmontar.
 // - Retry (erro de rede) começa limpo: acumulador, buffer e timer de flush novos.
-import { takeCompleteSse, createInactivityTimer, initialStreamState, reduceSseEvents, applyStreamState, withTruncatedNote } from './sseStream.js';
+import { takeCompleteSse, createInactivityTimer, initialStreamState, reduceSseEvents, applyStreamState, withTruncatedNote, SERVER_TEXT_ERRORS } from './sseStream.js';
 
 export const FLUSH_INTERVAL_MS = 100;
 export const RETRY_DELAY_MS = 1200;
@@ -65,9 +65,11 @@ export function createChatRequest({
   const batched = fn => (...args) => env.batchedUpdates(() => fn(...args));
   // Todo timer desta requisição (flush, timeout, retry) também roda dentro de batchedUpdates
   const timers = { setTimeout: (fn, ms) => env.setTimeout(batched(fn), ms), clearTimeout: env.clearTimeout };
+  const serverText = body => (body && SERVER_TEXT_ERRORS.has(body.error) && typeof body.message === 'string' && body.message
+    ? body.message : null);
   const errorText = ev => (ev.error === 'provider_rate_limit'
     ? texts.provider
-    : friendlyError(new Error(ev.message)));
+    : serverText(ev) || friendlyError(new Error(ev.message)));
 
   let settled = false;
   let detached = false;
@@ -163,7 +165,8 @@ export function createChatRequest({
         try { response = JSON.parse(xhr.responseText); } catch {}
         const isPersonalLimit = response.error === 'rate_limit';
         if (isPersonalLimit) onUsage({ used: response.used, limit: response.limit, remaining: 0 });
-        commit(msg => ({ ...msg, text: isPersonalLimit ? texts.daily : texts.provider, isError: true, streaming: false }));
+        const text = isPersonalLimit ? texts.daily : serverText(response) || texts.provider;
+        commit(msg => ({ ...msg, text, isError: true, streaming: false }));
         settle();
         return;
       }
@@ -181,6 +184,11 @@ export function createChatRequest({
         // Fallback JSON puro: backend antigo sem SSE ou resposta não-stream.
         try {
           const json = JSON.parse(xhr.responseText);
+          if (serverText(json)) {
+            commit(msg => ({ ...msg, text: serverText(json), isError: true, streaming: false }));
+            settle();
+            return;
+          }
           if (json.error) throw new Error(typeof json.error === 'string' ? json.error : json.error.message);
           if (!json.content?.length) throw new Error('Resposta vazia');
           if (json.usage) onUsage(json.usage);

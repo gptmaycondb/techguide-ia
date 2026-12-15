@@ -346,7 +346,7 @@ console.log('\n[Backend auth] token Firebase e 401 no ChatScreen');
     ['getValidToken renova token perto de expirar', srcAuthJs.includes('Number(expiry) > Date.now() + 60000') && srcAuthJs.includes('await _refreshToken(refreshToken, email)')],
     ['evento SSE usage atualiza contador global', srcSseJs.includes("ev.type === 'usage'") && srcRequestJs.includes('if (acc.usage) onUsage(acc.usage);') && srcChatJs.includes('      onUsage,\n')],
     ['contador global sobrevive a troca de modelo', srcAppJs.includes('const [dailyUsage, setDailyUsage] = useState(null)') && srcAppJs.includes('usage={dailyUsage}')],
-    ['limite pessoal e provider 429 têm mensagens distintas', srcChatJs.includes('texts: { auth: AUTH_REQUIRED_MESSAGE, daily: DAILY_LIMIT_MESSAGE, provider: PROVIDER_LIMIT_MESSAGE }') && srcRequestJs.includes("response.error === 'rate_limit'") && srcRequestJs.includes('isPersonalLimit ? texts.daily : texts.provider')],
+    ['limite pessoal e provider 429 têm mensagens distintas', srcChatJs.includes('texts: { auth: AUTH_REQUIRED_MESSAGE, daily: DAILY_LIMIT_MESSAGE, provider: PROVIDER_LIMIT_MESSAGE }') && srcRequestJs.includes("response.error === 'rate_limit'") && srcRequestJs.includes('isPersonalLimit ? texts.daily : serverText(response) || texts.provider')],
     ['app não acessa Firestore diretamente', !/firestore|firebase-admin/i.test([srcAppJs, srcChatJs, srcAuthJs].join('\n'))],
     ['requestId tem formato aceito pelo backend', /^[A-Za-z0-9_-]{16,128}$/.test(deterministicId)],
     ['requestId nasce antes do retry e entra no payload', requestIdAt >= 0 && requestIdAt < retryFunctionAt && srcChatJs.includes('requestId,')],
@@ -1142,8 +1142,9 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
   {
     const h = harness();
     h.xhr().feed(ev({ type: 'delta', text: 'antes ' }) + ev({ type: 'error', error: 'provider_error', message: 'boom' }) + ev({ type: 'delta', text: ' depois' }));
-    tst('lote com error no meio → 1 commit: texto de erro (+ o que vier depois, como antes), isError, streaming:false',
-      h.commits === 1 && h.msgs[0].text === 'ERR:boom depois' && h.msgs[0].isError === true && h.msgs[0].streaming === false);
+    tst('lote com error no meio, depois de texto → 1 commit: texto parcial + nota de interrompida (+ o que vier depois, como antes), isError, interrupted, streaming:false',
+      h.commits === 1 && h.msgs[0].text === `antes\n\n${INTERRUPTED_NOTE} depois` && h.msgs[0].isError === true &&
+      h.msgs[0].interrupted === true && h.msgs[0].streaming === false);
     h.xhr().finish(200);
     tst('… e o onload não reaplica nada (sem commit extra)', h.commits === 1 && h.settled === 1);
   }
@@ -1514,7 +1515,7 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
       if (k < 8) return { type: 'done', foundInManual: rnd(2) === 0 };
       if (k < 9) return { type: 'error', error: rnd(2) ? 'provider_rate_limit' : 'provider_error', message: 'm' + rnd(9) };
       return { type: 'ping' }; };
-    const N = 4000; let diff = 0, unclean = 0, firstDiff = null;
+    const N = 4000; let diff = 0, unclean = 0, firstDiff = null, cCases = 0, cBad = 0, firstC = null;
     for (let n = 0; n < N; n++) {
       const events = Array.from({ length: rnd(25) }, genEvent);
       let body = events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
@@ -1533,11 +1534,23 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
       const chunks = onloadOnly ? pieces : [...pieces, tail];
       const finalText = onloadOnly ? tail : undefined;
       const a = runOracle(chunks, status, finalText), b = runNew(chunks, status, finalText);
-      if (a.msg !== b.msg || a.usage !== b.usage || a.auth !== b.auth) { diff++; if (!firstDiff) firstDiff = { events, cuts, status, a, b }; }
+      // Mudança intencional (falhas da IA, item C): erro depois de texto e antes do done mantém o
+      // texto + nota de interrompida. Esses casos saem da igualdade e são conferidos à parte.
+      const firstTerminal = events.findIndex(e => e.type === 'done' || e.type === 'error');
+      const isC = mode >= 4 && firstTerminal >= 0 && events[firstTerminal].type === 'error' &&
+        events.slice(0, firstTerminal).some(e => e.type === 'delta' && e.text);
+      if (isC) {
+        cCases++;
+        const m = JSON.parse(b.msg);
+        if (!(m.isError === true && m.interrupted === true && m.streaming === false && m.text.includes(INTERRUPTED_NOTE) &&
+              a.usage === b.usage && a.auth === b.auth)) { cBad++; if (!firstC) firstC = { events, a, b }; }
+      } else if (a.msg !== b.msg || a.usage !== b.usage || a.auth !== b.auth) { diff++; if (!firstDiff) firstDiff = { events, cuts, status, a, b }; }
       if (!b.clean) unclean++;
     }
     tst(`equivalência com a main em ${N} sequências aleatórias (semente fixa; acento/emoji, usage, done, error, eventos após done/error, cortes no meio da linha, JSON, 401, 429): mensagem final + usage idênticos`, diff === 0);
     if (firstDiff) console.log('    primeira diferença:', JSON.stringify(firstDiff).slice(0, 900));
+    tst(`… exceto erro depois de texto (antes do done): ${cCases} sequências com texto parcial + nota de interrompida, isError, interrupted; usage igual`, cCases >= 10 && cBad === 0);
+    if (firstC) console.log('    primeira falha (C):', JSON.stringify(firstC).slice(0, 900));
     tst(`… e em todas: rascunho limpo no fim, 1 settle, AppState removido, tudo dentro de batchedUpdates (falhas=${unclean})`, unclean === 0);
   }
 
@@ -1807,6 +1820,60 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
     const h4 = harness();
     h4.xhr().responseText = JSON.stringify({ content: [{ text: 'ok' }] }); h4.xhr().finish(200);
     tst('controlador, JSON sem truncated → sem nota', h4.msgs[0].text === 'ok');
+  }
+
+  // ── Falhas da IA: ": retry", mensagens prontas do servidor, texto parcial + nota ──
+  {
+    // Parser (o mesmo do APK atual: parseSseText/takeCompleteSse não mudam neste PR) ignora o
+    // comentário ": retry" e não quebra o evento seguinte, com o corte da rede em qualquer ponto.
+    const body = ev({ type: 'usage', used: 1, limit: 10, remaining: 9 }) + ': retry\n\n' + ev({ type: 'delta', text: 'Passo 1 ação' }) + ev({ type: 'done', foundInManual: true });
+    let allOk = true;
+    for (let cut = 0; cut <= body.length; cut++) {
+      const a = S.takeCompleteSse(body.slice(0, cut));
+      const b = S.takeCompleteSse(a.rest + body.slice(cut), true);
+      const types = [...a.events, ...b.events].map(e => e.type).join(',');
+      const text = [...a.events, ...b.events].filter(e => e.type === 'delta').map(e => e.text).join('');
+      if (types !== 'usage,delta,done' || text !== 'Passo 1 ação') { allOk = false; break; }
+    }
+    tst(`": retry" é ignorado pelo parser e o evento seguinte chega inteiro, com o corte em qualquer um dos ${body.length + 1} pontos`, allOk);
+    tst('parseSseText/takeCompleteSse sem mudança neste PR (mesmo código do APK atual)',
+      srcSseJs.includes("if (!line.startsWith('data: ')) continue;") && srcSseJs.includes("const cut = final ? buffer.length : buffer.lastIndexOf('\\n') + 1;"));
+
+    const PT = {
+      provider_unavailable: 'O Gemini não conseguiu responder agora — tente de novo.',
+      provider_quota_day: 'O limite grátis do Gemini acabou por hoje. Volta às 5h (horário de Brasília). Até lá, use o Claude.',
+      provider_quota_minute: 'Muitas perguntas seguidas no Gemini. Espere 1 minuto e tente de novo.',
+      provider_not_configured: 'O Gemini não está configurado no servidor. Troque o modelo de IA no menu.',
+      provider_failed: 'Não foi possível obter a resposta do Gemini — tente de novo.',
+      empty_response: 'A IA não gerou resposta — tente de novo.',
+    };
+    let shown = true;
+    for (const [code, message] of Object.entries(PT)) {
+      const h = harness(); h.xhr().feed(ev({ type: 'error', error: code, message })); h.xhr().finish(200);
+      if (h.msgs[0].text !== message || !h.msgs[0].isError) shown = false;
+    }
+    tst('SSE: erro com mensagem pronta do servidor → bolha mostra o texto em português como veio (sem "Erro: ")', shown);
+    const hr = harness(); hr.xhr().feed(ev({ type: 'error', error: 'provider_rate_limit', message: 'x' })); hr.xhr().finish(200);
+    const hu = harness(); hu.xhr().feed(ev({ type: 'error', error: 'algo_novo', message: 'boom' })); hu.xhr().finish(200);
+    tst('SSE: provider_rate_limit continua no texto do app; código desconhecido continua no friendlyError', hr.msgs[0].text === 'PROVIDER' && hu.msgs[0].text === 'ERR:boom');
+    const hj = harness(); hj.xhr().responseText = JSON.stringify({ error: 'provider_unavailable', message: PT.provider_unavailable }); hj.xhr().finish(503);
+    const hq = harness(); hq.xhr().responseText = JSON.stringify({ error: 'provider_quota_minute', message: PT.provider_quota_minute }); hq.xhr().finish(429);
+    tst('JSON (sem stream): 503 e 429 com mensagem pronta → texto do servidor; limite pessoal continua DAILY',
+      hj.msgs[0].text === PT.provider_unavailable && hj.msgs[0].isError && hq.msgs[0].text === PT.provider_quota_minute && hj.settled === 1);
+
+    // C: erro depois de texto → mantém o texto e acrescenta a nota de interrompida
+    const hc = harness();
+    hc.xhr().feed(ev({ type: 'delta', text: 'Passo 1: abra a tampa. ' }) + ev({ type: 'usage', used: 3, limit: 10, remaining: 7 }) +
+      ev({ type: 'error', error: 'provider_interrupted', message: 'O Gemini interrompeu a resposta — tente de novo.' }));
+    hc.xhr().finish(200);
+    tst('C: falha depois de texto → texto parcial + "⚠ Resposta interrompida — pergunte de novo.", isError, interrupted, sem cursor',
+      hc.msgs[0].text === `Passo 1: abra a tampa.\n\n${INTERRUPTED_NOTE}` && hc.msgs[0].isError === true && hc.msgs[0].interrupted === true && hc.msgs[0].streaming === false);
+    tst('C: bolha interrompida fica fora do histórico (isCompleteAnswer exige !isError)',
+      srcChatJs.includes('!m.isError && !m.streaming && !m.offline') && hc.msgs[0].isError === true);
+    const hd = harness();
+    hd.xhr().feed(ev({ type: 'delta', text: 'Tudo' }) + ev({ type: 'done', foundInManual: true }) + ev({ type: 'error', error: 'provider_failed', message: 'm' }));
+    hd.xhr().finish(200);
+    tst('erro depois do done (não acontece no servidor) → continua como antes: mensagem de erro, sem nota', hd.msgs[0].text === 'm' && !hd.msgs[0].interrupted);
   }
 
   // ── Bolhas: durante o stream só a bolha em andamento recebe props novas ──

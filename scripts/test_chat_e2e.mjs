@@ -97,7 +97,7 @@ const server = spawn(process.execPath, ['-r', join(E2E, 'netblock.cjs'), '-r', j
   env: childEnv({
     PORT: String(PORT), E2E_LOG: LOG, E2E_ALLOW_PORT: String(PORT),
     ANTHROPIC_API_KEY: 'fake-key-for-local-validation', GEMINI_API_KEY: 'fake-key-for-local-validation',
-    MASTER_EMAIL: 'mestre@example.test', FIREBASE_SERVICE_ACCOUNT: '{}', SEMANTIC_SEARCH: '0',
+    MASTER_EMAIL: 'mestre@example.test', FIREBASE_SERVICE_ACCOUNT: '{}', SEMANTIC_SEARCH: '0', DAILY_LIMIT: '100',
   }),
 });
 let serverOut = '';
@@ -189,8 +189,8 @@ try {
   t('app: resposta completa → sem nota', an.text === 'Passo 1 do CLAUDE' && an.streaming === false, an.text);
   t('app: Claude cortado → texto + nota no fim, selo mantido', ac.text === `Passo 1 do CLAUDE\n\n${NOTE}` && ac.fromManual === true && !ac.isError, ac.text);
   t('app: Gemini cortado → texto + nota no fim', ag.text === `Passo 1 do GEMINI\n\n${NOTE}` && !ag.isError, ag.text);
-  t('app: Gemini sem texto → bolha de erro (isError, fica fora do histórico), sem a nota',
-    ae.text === 'ERR:A IA não gerou resposta — tente de novo.' && ae.isError === true && ae.streaming === false, ae.text);
+  t('app: Gemini sem texto → bolha de erro com a mensagem do servidor (isError, fica fora do histórico), sem a nota',
+    ae.text === 'A IA não gerou resposta — tente de novo.' && ae.isError === true && ae.streaming === false, ae.text);
 
   // Cota (usuário comum, Firestore em memória): só resposta com texto é cobrada.
   const usageOf = txt => S.parseSseText(txt).filter(e => e.type === 'usage').pop();
@@ -217,12 +217,171 @@ try {
   const okLines = serverOut.split('\n').filter(l => l.startsWith('{"provider"')).map(l => JSON.parse(l));
   t('log de sucesso: Claude cortado → provider, model, stop=max_tokens, truncated=true',
     okLines.some(l => l.provider === 'claude' && l.model === 'claude-sonnet-4-6' && l.stop === 'max_tokens' && l.truncated === true));
-  t('log de erro da resposta vazia: provider=gemini model=gemini-2.5-flash status=502', /chat error provider=gemini model=gemini-2.5-flash status=502: A IA não gerou resposta/.test(serverOut));
+  t('log de erro da resposta vazia: provider=gemini model=gemini-2.5-flash status=502', /chat error provider=gemini model=gemini-2.5-flash status=502 kind=empty retry=0 .*: A IA não gerou resposta/.test(serverOut));
   t('log da resposta vazia: stop=MAX_TOKENS, truncated=true, chars=0, thoughts=12288, empty=true',
     okLines.some(l => l.provider === 'gemini' && l.model === 'gemini-2.5-flash' && l.stop === 'MAX_TOKENS' && l.truncated === true && l.chars === 0 && l.thoughts === 12288 && l.empty === true));
   t('log de sucesso: Gemini STOP → truncated=false, thoughts=321',
     okLines.some(l => l.provider === 'gemini' && l.stop === 'STOP' && l.truncated === false && l.thoughts === 321));
   t('log não contém a chave (nem a falsa)', !serverOut.includes('fake-key-for-local-validation') && !/sk-ant|AIza/.test(serverOut));
+
+  // ── Falhas do provedor: mensagem em português, nova tentativa, texto parcial, cota ─────────
+  console.log('\n[falhas da IA] bolha, eventos, log, cota e chamadas ao provedor em cada caso');
+  {
+    const INTERRUPTED = '⚠ Resposta interrompida — pergunte de novo.';
+    let tagN = 0;
+    const callsOf = tag => readLog(LOG).filter(e => e.tag === String(tag)).length;
+    // Hora de Brasília da próxima meia-noite do Pacífico (cálculo independente do servidor).
+    const resetHour = () => {
+      const base = Math.ceil(Date.now() / 3600000) * 3600000;
+      for (let h = 0; h < 48; h++) {
+        const d = new Date(base + h * 3600000);
+        const la = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', hourCycle: 'h23' }).format(d);
+        if (la === '00') return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(d));
+      }
+      return null;
+    };
+    const askU = (provider, q, token) => new Promise(done => {
+      let msg = { id: 1, role: 'ai', text: '', streaming: true }; const usages = [];
+      const requestId = 'e2e_request_' + String(++rid).padStart(8, '0');
+      const payload = JSON.stringify({ requestId, system: 'PROMPT', messages: [{ role: 'user', content: q }], max_tokens: 4096, provider });
+      R.createChatRequest({ url: `http://127.0.0.1:${PORT}/chat`, payload, authToken: token, requestId,
+        texts: { auth: 'AUTH', daily: 'DAILY', provider: 'PROV' }, friendlyError: e => 'ERR:' + e.message,
+        grounding: { source: 'Manual: X', fromManual: true }, onUsage: u => usages.push(u),
+        commit: patch => { msg = patch(msg); }, showDraft: () => {}, onSettled: () => done({ msg, usages }),
+        env: { createXhr: () => new NodeXhr(), setTimeout, clearTimeout, now: Date.now, appState: { addEventListener: () => ({ remove() {} }) }, batchedUpdates: fn => fn() } }).start();
+    });
+    const unavailable = n => `O ${n} não conseguiu responder agora — tente de novo.`;
+    const interrupted = (n, partial) => ({ code: 'provider_interrupted', msg: `O ${n} interrompeu a resposta — tente de novo.`, bubble: `${partial}\n\n${INTERRUPTED}` });
+    const G1 = 'Passo 1 do GEMINI.', C1 = 'Passo 1 do CLAUDE.';
+    const hour = resetHour();
+    const CASES = [
+      // [cenário, provider, esperado, chamadas ao provedor, trecho do log]
+      ['g_partial_before', 'gemini', { code: 'provider_unavailable', msg: unavailable('Gemini') }, 2, 'kind=transient retry=1'],
+      ['g_reset_before', 'gemini', { code: 'provider_unavailable', msg: unavailable('Gemini') }, 2, 'kind=transient retry=1'],
+      ['g_err_raw_split_before', 'gemini', { code: 'provider_unavailable', msg: unavailable('Gemini') }, 2, 'kind=transient retry=1'],
+      ['g_503_http', 'gemini', { code: 'provider_unavailable', msg: unavailable('Gemini') }, 2, 'status=503 kind=transient retry=1'],
+      ['g_nofinish_empty', 'gemini', { code: 'provider_unavailable', msg: unavailable('Gemini') }, 2, 'stop=null→interrompida'],
+      ['g_partial_after', 'gemini', interrupted('Gemini', G1), 1, 'kind=transient retry=0'],
+      ['g_reset_after', 'gemini', interrupted('Gemini', G1), 1, 'kind=transient retry=0'],
+      ['g_err_raw_after', 'gemini', interrupted('Gemini', G1), 1, 'status=503 kind=transient retry=0'],
+      ['g_err_raw_split_after', 'gemini', interrupted('Gemini', G1), 1, 'kind=transient retry=0'],
+      ['g_err_event_after', 'gemini', interrupted('Gemini', G1), 1, 'stop=null→interrompida'],
+      ['g_nofinish_text', 'gemini', interrupted('Gemini', 'Passo 1 do GEMINI'), 1, 'stop=null→interrompida'],
+      ['g_400_http', 'gemini', { code: 'provider_failed', msg: 'Não foi possível obter a resposta do Gemini — tente de novo.' }, 1, 'status=400 kind=other retry=0'],
+      ['g_429_day', 'gemini', { code: 'provider_quota_day', msg: `O limite grátis do Gemini acabou por hoje. Volta às ${hour}h (horário de Brasília). Até lá, use o Claude.` }, 1, 'quotaId=GenerateRequestsPerDayPerProjectPerModel-FreeTier'],
+      ['g_429_min', 'gemini', { code: 'provider_quota_minute', msg: 'Muitas perguntas seguidas no Gemini. Espere 1 minuto e tente de novo.' }, 1, 'quotaId=GenerateRequestsPerMinutePerProjectPerModel-FreeTier'],
+      ['g_429_plain', 'gemini', { code: 'provider_rate_limit', msg: 'Serviço de IA temporariamente indisponível. Tente em instantes.', bubble: 'PROV' }, 1, 'status=429 kind=rate_limit retry=0'],
+      ['c_overloaded_before', 'claude', { code: 'provider_unavailable', msg: unavailable('Claude') }, 2, 'kind=transient retry=1'],
+      ['c_overloaded_after', 'claude', interrupted('Claude', C1), 1, 'kind=transient retry=0'],
+      ['c_reset_after', 'claude', interrupted('Claude', C1), 1, 'kind=transient retry=0'],
+      ['c_529_http', 'claude', { code: 'provider_unavailable', msg: unavailable('Claude') }, 3, 'status=529 kind=transient retry=0'],
+    ];
+    for (const [sc, provider, exp, calls, logPart] of CASES) {
+      const tag = ++tagN;
+      const mark = serverOut.length;
+      const r = await raw(provider, `q [e2e:${sc}] <t:${tag}>`, true, 'tok-user');
+      await new Promise(res => setTimeout(res, 50));
+      const evs = S.parseSseText(r.txt);
+      const usage = evs.filter(e => e.type === 'usage');
+      const err = evs.find(e => e.type === 'error');
+      const logs = serverOut.slice(mark);
+      const errLine = logs.split('\n').find(l => l.startsWith(`chat error provider=${provider} `)) || '';
+      const bubble = (await ask(provider, `q [e2e:${sc}] <t:${++tagN}>`)).text;
+      const expBubble = exp.bubble || exp.msg;
+      const ok = err?.error === exp.code && err?.message === exp.msg && !evs.some(e => e.type === 'done') &&
+        usage.length === 2 && usage[0].used === usage[1].used && callsOf(tag) === calls &&
+        errLine.includes(logPart) && bubble === expBubble;
+      t(`${sc}: ${exp.code} "${expBubble.replace(/\n/g, ' ')}" · cota estornada · ${calls} chamada(s) ao provedor · log "${logPart}"`, ok,
+        JSON.stringify({ err, usage, calls: callsOf(tag), errLine: errLine.slice(0, 260), bubble }));
+    }
+    t('quota_day: a hora calculada é 4h ou 5h (meia-noite do Pacífico em Brasília)', hour === 4 || hour === 5, String(hour));
+
+    // Nenhuma mensagem de erro em inglês ou com JSON chega ao app nesses casos.
+    // (conferido acima: o message de cada evento é exatamente o texto em português)
+
+    // D: finishReason num pedaço do meio e o último só com usageMetadata → resposta normal, cobrada.
+    {
+      const tag = ++tagN; const mark = serverOut.length;
+      const r = await raw('gemini', `q [e2e:g_finish_then_usage] <t:${tag}>`, true, 'tok-user');
+      const evs = S.parseSseText(r.txt); const usage = evs.filter(e => e.type === 'usage');
+      t('g_finish_then_usage: finishReason em algum pedaço (não no último) → done, cobrada 1×, sem nova tentativa',
+        !!evs.find(e => e.type === 'done') && usage[1].used === usage[0].used + 1 && callsOf(tag) === 1 && !serverOut.slice(mark).includes('chat_retry'),
+        r.txt.slice(-300));
+    }
+
+    // B: sucesso na 2ª tentativa — cobrada UMA vez, ": retry" no stream, contador do app certo, retry=1 no log.
+    for (const sc of ['g_fail_once', 'g_nofinish_once']) {
+      const tag = ++tagN; const mark = serverOut.length;
+      const r = await raw('gemini', `q [e2e:${sc}] <t:${tag}>`, true, 'tok-user');
+      const evs = S.parseSseText(r.txt); const usage = evs.filter(e => e.type === 'usage');
+      const okLine = serverOut.slice(mark).split('\n').find(l => l.startsWith('{"provider":"gemini"'));
+      const ok = JSON.parse(okLine || '{}');
+      t(`${sc}: 2ª tentativa dá certo → ": retry" no stream, done, cobrada 1× (used +1), 2 chamadas, log retry=1 e firstTextMs`,
+        r.txt.includes('\n: retry\n\n') && !!evs.find(e => e.type === 'done') && !evs.some(e => e.type === 'error') &&
+        usage.length === 2 && usage[1].used === usage[0].used + 1 && callsOf(tag) === 2 &&
+        serverOut.slice(mark).includes('"event":"chat_retry"') && ok.retry === 1 && typeof ok.firstTextMs === 'number',
+        JSON.stringify({ usage, calls: callsOf(tag), okLine }));
+      const tag2 = ++tagN;
+      const a = await askU('gemini', `q [e2e:${sc}] <t:${tag2}>`, 'tok-user');
+      const last = a.usages[a.usages.length - 1], first = a.usages[0];
+      t(`${sc}: app mostra a resposta e o contador "Consultas" sobe 1 (${first?.used} → ${last?.used})`,
+        a.msg.text === 'Passo 1 do GEMINI' && !a.msg.isError && last.used === first.used + 1, JSON.stringify(a));
+    }
+
+    // Resposta normal: log com firstTextMs e retry=0 (só números, nunca o texto).
+    {
+      const mark = serverOut.length;
+      await raw('gemini', 'q [e2e:normal]', true);
+      const okLine = JSON.parse(serverOut.slice(mark).split('\n').find(l => l.startsWith('{"provider"')) || '{}');
+      t('resposta normal: log com firstTextMs (número) e retry=0, sem o texto da pergunta/resposta',
+        typeof okLine.firstTextMs === 'number' && okLine.retry === 0 && !JSON.stringify(okLine).includes('GEMINI') && !JSON.stringify(okLine).includes('[e2e'));
+    }
+
+    // B: app já desconectou → nunca tenta de novo.
+    {
+      const tag = ++tagN; const mark = serverOut.length;
+      await new Promise(done => {
+        const body = JSON.stringify({ requestId: 'e2e_request_' + String(++rid).padStart(8, '0'), system: 'P',
+          messages: [{ role: 'user', content: `q [e2e:g_slow_fail_before] <t:${tag}>` }], max_tokens: 4096, provider: 'gemini' });
+        const r = http.request({ host: '127.0.0.1', port: PORT, path: '/chat', method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer tok-user', accept: 'text/event-stream' } }, res => { res.resume(); });
+        r.on('error', () => {}); r.end(body);
+        setTimeout(() => { r.destroy(); done(); }, 200);
+      });
+      await new Promise(res => setTimeout(res, 2000));
+      t('app desconectou antes da falha → 1 chamada ao provedor, nenhuma nova tentativa',
+        callsOf(tag) === 1 && !serverOut.slice(mark).includes('chat_retry'), serverOut.slice(mark).slice(0, 300));
+    }
+
+    // B: app desconecta DURANTE a espera de 1 s antes da nova tentativa → chat_retry no log,
+    // nenhuma 2ª chamada, cota estornada.
+    {
+      const before = S.parseSseText((await raw('gemini', 'q [e2e:normal]', true, 'tok-user')).txt).filter(e => e.type === 'usage');
+      const tag = ++tagN; const mark = serverOut.length;
+      let sawRetryBeforeDestroy = false;
+      await new Promise(done => {
+        const body = JSON.stringify({ requestId: 'e2e_request_' + String(++rid).padStart(8, '0'), system: 'P',
+          messages: [{ role: 'user', content: `q [e2e:g_partial_before] <t:${tag}>` }], max_tokens: 4096, provider: 'gemini' });
+        const r = http.request({ host: '127.0.0.1', port: PORT, path: '/chat', method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer tok-user', accept: 'text/event-stream' } }, res => {
+          res.setEncoding('utf8');
+          res.on('data', chunk => {
+            // ": retry" chegou → o servidor está na espera de 1 s; o app "fecha" agora.
+            if (chunk.includes(': retry')) { sawRetryBeforeDestroy = serverOut.slice(mark).includes('"event":"chat_retry"'); r.destroy(); done(); }
+          });
+        });
+        r.on('error', () => {}); r.end(body);
+        setTimeout(done, 5000);
+      });
+      await new Promise(res => setTimeout(res, 2000));
+      const logs = serverOut.slice(mark);
+      const after = S.parseSseText((await raw('gemini', 'q [e2e:normal]', true, 'tok-user')).txt).filter(e => e.type === 'usage');
+      t('app desconectou durante a espera de 1 s → chat_retry no log, nenhuma 2ª chamada, cota estornada',
+        sawRetryBeforeDestroy && callsOf(tag) === 1 && logs.includes('"event":"chat_retry"') &&
+        after[0].used === before[1].used,
+        JSON.stringify({ sawRetryBeforeDestroy, calls: callsOf(tag), before, after, logs: logs.slice(0, 400) }));
+    }
+  }
 } finally {
   stopServer();
 }
