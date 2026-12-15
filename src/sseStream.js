@@ -31,7 +31,22 @@ export function takeCompleteSse(buffer, final = false) {
 // delta acumula; done encerra e marca a fonte; error troca o texto pela mensagem de erro;
 // eventos depois de done/error continuam sendo aplicados, como antes.
 export function initialStreamState() {
-  return { text: '', streaming: true, isError: false, grounded: false, doneReceived: false, sawText: false, usage: null };
+  return { text: '', streaming: true, isError: false, grounded: false, doneReceived: false, sawText: false, truncated: false, usage: null };
+}
+
+// Aviso no fim da bolha quando o backend avisa que a IA parou pelo limite de tamanho
+// (done {truncated:true} no SSE, ou truncated:true no JSON). Sem isso a resposta
+// parecia completa, mas faltava o fim (ex.: os últimos passos do procedimento).
+// "Continue" sozinho não acha trechos no manual (cai em "ASSUNTO NÃO LOCALIZADO"), por isso o
+// aviso pede para repetir a pergunta com o código e só a parte que faltou.
+export const TRUNCATED_NOTE = '⚠ Resposta cortada pelo limite de tamanho. Para ver o restante, repita a pergunta pedindo só a parte que faltou (ex.: "SC370-03: só os ajustes após o reparo").';
+
+// Texto final da bolha: o que chegou + a nota. Nunca duplica a nota. (Resposta vazia o backend
+// já manda como erro "A IA não gerou resposta"; o "só a nota" aqui é só defesa.)
+export function withTruncatedNote(text) {
+  const t = text || '';
+  if (t.endsWith(TRUNCATED_NOTE)) return t;
+  return t ? `${t}\n\n${TRUNCATED_NOTE}` : TRUNCATED_NOTE;
 }
 
 // errorText(ev) → texto da bolha para um evento {type:'error'}. usage = último do lote (ou null).
@@ -45,6 +60,7 @@ export function reduceSseEvents(state, events, errorText) {
       s.doneReceived = true;
       s.streaming = false;
       s.grounded = true;
+      if (ev.truncated === true) s.truncated = true;
     } else if (ev.type === 'usage') {
       s.usage = ev.unlimited
         ? { unlimited: true }
@@ -63,7 +79,7 @@ export function reduceSseEvents(state, events, errorText) {
 export function applyStreamState(msg, s, grounding) {
   return {
     ...msg,
-    text: s.text,
+    text: s.truncated && !s.isError ? withTruncatedNote(s.text) : s.text,
     ...(s.streaming ? {} : { streaming: false }),
     ...(s.isError ? { isError: true } : {}),
     ...(s.grounded ? { source: grounding.source, fromManual: grounding.fromManual } : {}),

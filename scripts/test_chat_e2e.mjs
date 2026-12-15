@@ -1,0 +1,237 @@
+#!/usr/bin/env node
+/**
+ * TechGuide IA — teste ponta a ponta do /chat com o backend REAL (backend/server.js).
+ *
+ * Regra do projeto: todo teste que roda o backend real instala, ANTES de carregar o
+ * server.js, um bloqueio de rede que só permite localhost (na porta do próprio teste) e
+ * FALHA se algo tentar sair (fetch, node-fetch, http/https, ESM e CJS).
+ *   - scripts/e2e/netblock.cjs  → bloqueio (node -r, primeiro de tudo)
+ *   - scripts/e2e/doubles.cjs   → dublês de firebase-admin, fetch e node-fetch CJS
+ *   - scripts/e2e/register.mjs  → hook ESM que troca `import 'node-fetch'` pelo dublê
+ * Nenhuma chave real: o servidor recebe uma chave falsa e nada chega à internet.
+ *
+ * Parte 0: autoteste do bloqueio (cada via de saída é recusada e registrada).
+ * Parte 1: aviso de resposta cortada (Claude max_tokens, Gemini MAX_TOKENS, Gemini vazio),
+ *          maxOutputTokens do Gemini, JSON não-stream, log com provider/model (inclusive erro),
+ *          e a bolha final do app (createChatRequest real) com a nota.
+ */
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+import net from 'node:net';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const E2E = join(ROOT, 'scripts', 'e2e');
+const BACKEND = join(ROOT, 'backend');
+const TMP = mkdtempSync(join(tmpdir(), 'tg-e2e-'));
+
+let pass = 0, fail = 0;
+const t = (label, ok, extra = '') => { console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}${!ok && extra ? ` — ${extra}` : ''}`); if (ok) pass++; else fail++; };
+const readLog = file => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+
+// Ambiente do filho: sem variáveis de proxy (o bloqueio já recusa, isto é defesa extra) e sem chaves reais.
+function childEnv(extra) {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/proxy/i.test(k) || /API_KEY|TOKEN|SECRET|SERVICE_ACCOUNT/i.test(k)) continue;
+    env[k] = v;
+  }
+  return { ...env, ...extra };
+}
+const run = (args, env, cwd = ROOT) => new Promise(res => {
+  const p = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
+  p.on('close', code => res({ code, out }));
+});
+
+// ── Parte 0: autoteste do bloqueio ──────────────────────────────────────────
+console.log('\n[netblock] autoteste: toda via de saída é recusada e registrada; só a porta do teste passa');
+{
+  const log = join(TMP, 'selftest.log');
+  const allow = await freePort();
+  const other = await freePort();
+  const probe = join(TMP, 'probe.mjs');
+  writeFileSync(probe, `
+import http from 'node:http'; import https from 'node:https'; import net from 'node:net'; import dns from 'node:dns';
+import { createRequire } from 'node:module';
+const require = createRequire(${JSON.stringify(join(BACKEND, 'server.js'))});
+const R = {};
+const tryIt = async (name, fn) => { try { await fn(); R[name] = 'SAIU'; } catch (e) { R[name] = String(e.message).includes('BLOQUEADO') ? 'bloqueado' : 'erro:' + e.message; } };
+const req = (mod, url) => new Promise((ok, ko) => { const r = mod.get(url, s => { s.resume(); ok(); }); r.on('error', ko); });
+await tryIt('fetch', () => fetch('https://example.com/').then(r => r.text()).catch(e => { throw e.cause || e; }));
+await tryIt('http', () => req(http, 'http://example.com/'));
+await tryIt('https', () => req(https, 'https://example.com/'));
+await tryIt('net', () => new Promise((ok, ko) => { const s = net.connect(443, 'example.com', ok); s.on('error', ko); }));
+await tryIt('node-fetch CJS', () => require('node-fetch')('https://example.com/'));
+await tryIt('node-fetch ESM', async () => (await import(${JSON.stringify(new URL('file://' + join(BACKEND, 'node_modules', 'node-fetch', 'lib', 'index.mjs')).href)})).default('https://example.com/'));
+await tryIt('localhost outra porta', () => req(http, 'http://127.0.0.1:${other}/'));
+await tryIt('dns', () => dns.promises.lookup('example.com'));
+const srv = http.createServer((q, s) => s.end('ok')).listen(${allow}, '127.0.0.1');
+await new Promise(r => srv.on('listening', r));
+await tryIt('porta do teste', () => req(http, 'http://127.0.0.1:${allow}/'));
+srv.close();
+console.log(JSON.stringify(R));
+`);
+  const { out } = await run(['-r', join(E2E, 'netblock.cjs'), probe], childEnv({ E2E_LOG: log, E2E_ALLOW_PORT: String(allow) }));
+  const line = out.split('\n').find(l => l.startsWith('{'));
+  const R = line ? JSON.parse(line) : {};
+  const blocked = ['fetch', 'http', 'https', 'net', 'node-fetch CJS', 'node-fetch ESM', 'localhost outra porta', 'dns'];
+  for (const name of blocked) t(`${name} → bloqueado`, R[name] === 'bloqueado', R[name] || out.slice(0, 300));
+  t('porta do próprio teste (127.0.0.1) → liberada', R['porta do teste'] === 'SAIU', R['porta do teste']);
+  const esc = readLog(log).filter(e => e.ESCAPE);
+  t(`cada tentativa ficou registrada como ESCAPE (${esc.length} ≥ ${blocked.length})`, esc.length >= blocked.length && esc.some(e => e.ESCAPE.startsWith('dns:')) && esc.some(e => e.ESCAPE === `127.0.0.1:${other}`));
+}
+
+// ── Parte 1: servidor real ──────────────────────────────────────────────────
+console.log('\n[/chat real] resposta cortada, limite do Gemini, log com provider/model');
+const PORT = await freePort();
+const LOG = join(TMP, 'upstream.log');
+const server = spawn(process.execPath, ['-r', join(E2E, 'netblock.cjs'), '-r', join(E2E, 'doubles.cjs'), '--import', new URL('file://' + join(E2E, 'register.mjs')).href, 'server.js'], {
+  cwd: BACKEND, stdio: ['ignore', 'pipe', 'pipe'],
+  env: childEnv({
+    PORT: String(PORT), E2E_LOG: LOG, E2E_ALLOW_PORT: String(PORT),
+    ANTHROPIC_API_KEY: 'fake-key-for-local-validation', GEMINI_API_KEY: 'fake-key-for-local-validation',
+    MASTER_EMAIL: 'mestre@example.test', FIREBASE_SERVICE_ACCOUNT: '{}', SEMANTIC_SEARCH: '0',
+  }),
+});
+let serverOut = '';
+server.stdout.on('data', d => { serverOut += d; }); server.stderr.on('data', d => { serverOut += d; });
+const stopServer = () => { try { server.kill('SIGKILL'); } catch {} };
+process.on('exit', stopServer);
+
+try {
+  for (let i = 0; i < 200 && !serverOut.includes(`Server listening on port ${PORT}`); i++) await new Promise(r => setTimeout(r, 50));
+  t('servidor real subiu com o bloqueio e os dublês', serverOut.includes(`Server listening on port ${PORT}`), serverOut.slice(-500));
+
+  // Cliente do app: createChatRequest real + XHR sobre http do Node.
+  const R = await import(new URL('file://' + join(ROOT, 'src', 'chatRequest.js')).href);
+  const S = await import(new URL('file://' + join(ROOT, 'src', 'sseStream.js')).href);
+  class NodeXhr {
+    constructor() { this.responseText = ''; this.status = 0; this.headers = {}; }
+    open(m, u) { this.m = m; this.u = new URL(u); }
+    setRequestHeader(k, v) { this.headers[k] = v; }
+    abort() { this.req?.destroy(); }
+    send(body) {
+      this.req = http.request({ host: '127.0.0.1', port: PORT, path: this.u.pathname, method: this.m, headers: this.headers }, res => {
+        res.setEncoding('utf8');
+        res.on('data', d => { this.responseText += d; this.onprogress && this.onprogress(); });
+        res.on('end', () => { this.status = res.statusCode; this.onload && this.onload(); });
+      });
+      this.req.on('error', () => this.onerror && this.onerror());
+      this.req.end(body);
+    }
+  }
+  let rid = 0;
+  const ask = (provider, q) => new Promise(done => {
+    let msg = { id: 1, role: 'ai', text: '', streaming: true };
+    const requestId = 'e2e_request_' + String(++rid).padStart(8, '0');
+    const payload = JSON.stringify({ requestId, system: 'PROMPT', messages: [{ role: 'user', content: q }], max_tokens: 4096, provider });
+    R.createChatRequest({ url: `http://127.0.0.1:${PORT}/chat`, payload, authToken: 'tok', requestId,
+      texts: { auth: 'AUTH', daily: 'DAILY', provider: 'PROV' }, friendlyError: e => 'ERR:' + e.message,
+      grounding: { source: 'Manual: X', fromManual: true },
+      commit: patch => { msg = patch(msg); }, showDraft: () => {}, onSettled: () => done(msg),
+      env: { createXhr: () => new NodeXhr(), setTimeout, clearTimeout, now: Date.now, appState: { addEventListener: () => ({ remove() {} }) }, batchedUpdates: fn => fn() } }).start();
+  });
+  const raw = (provider, q, stream, token = 'tok') => new Promise((ok, ko) => {
+    const requestId = 'e2e_request_' + String(++rid).padStart(8, '0');
+    const body = JSON.stringify({ requestId, system: 'PROMPT', messages: [{ role: 'user', content: q }], max_tokens: 4096, provider });
+    const r = http.request({ host: '127.0.0.1', port: PORT, path: '/chat', method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(stream ? { accept: 'text/event-stream' } : {}) } }, res => {
+      let txt = ''; res.setEncoding('utf8'); res.on('data', d => { txt += d; }); res.on('end', () => ok({ status: res.statusCode, txt }));
+    });
+    r.on('error', ko); r.end(body);
+  });
+  const doneOf = txt => S.parseSseText(txt).find(e => e.type === 'done');
+  const NOTE = S.TRUNCATED_NOTE;
+
+  // SSE cru: o evento done leva truncated só quando a IA parou pelo limite.
+  const cn = await raw('claude', 'q [e2e:normal]', true);
+  const cm = await raw('claude', 'q [e2e:claude_max]', true);
+  const gm = await raw('gemini', 'q [e2e:gemini_max]', true);
+  const ge = await raw('gemini', 'q [e2e:gemini_empty_max]', true);
+  const gs = await raw('gemini', 'q [e2e:normal]', true);
+  t('Claude end_turn → done sem truncated', doneOf(cn.txt) && !('truncated' in doneOf(cn.txt)), cn.txt.slice(-200));
+  t('Claude stop_reason max_tokens → done {truncated:true}', doneOf(cm.txt)?.truncated === true, cm.txt.slice(-200));
+  t('Gemini finishReason MAX_TOKENS → done {truncated:true}', doneOf(gm.txt)?.truncated === true, gm.txt.slice(-200));
+  const errOf = txt => S.parseSseText(txt).find(e => e.type === 'error');
+  t('Gemini vazio + MAX_TOKENS → sem delta e sem done; evento error "A IA não gerou resposta — tente de novo."',
+    !doneOf(ge.txt) && !S.parseSseText(ge.txt).some(e => e.type === 'delta') &&
+    errOf(ge.txt)?.error === 'empty_response' && errOf(ge.txt)?.message === 'A IA não gerou resposta — tente de novo.', ge.txt.slice(-200));
+  t('Gemini STOP → done sem truncated', doneOf(gs.txt) && !('truncated' in doneOf(gs.txt)), gs.txt.slice(-200));
+
+  // JSON (sem Accept SSE): mesmo campo.
+  const jm = await raw('claude', 'q [e2e:claude_max]', false);
+  const jn = await raw('claude', 'q [e2e:normal]', false);
+  const jmb = JSON.parse(jm.txt), jnb = JSON.parse(jn.txt);
+  t('JSON não-stream: max_tokens → truncated:true; normal → sem o campo',
+    jmb.truncated === true && jmb.content?.[0]?.text === 'Passo 1 do CLAUDE' && !('truncated' in jnb), jm.txt.slice(0, 200));
+
+  // Corpo enviado ao Gemini: limite = max_tokens do app (4096) + folga padrão (8192); thinking intocado.
+  const geminiCalls = readLog(LOG).filter(e => e.target === 'gemini');
+  const cfgs = geminiCalls.map(e => JSON.parse(e.body).generationConfig || {});
+  t(`Gemini: generationConfig.maxOutputTokens = 4096 + 8192 em todas as ${cfgs.length} chamadas`,
+    cfgs.length >= 3 && cfgs.every(c => c.maxOutputTokens === 12288), JSON.stringify(cfgs[0]));
+  t('Gemini: sem thinkingConfig no corpo (modelo decide o raciocínio)', cfgs.every(c => !('thinkingConfig' in c)));
+  const claudeCalls = readLog(LOG).filter(e => e.target === 'anthropic').map(e => JSON.parse(e.body));
+  t('Claude: max_tokens do app (4096) inalterado', claudeCalls.length >= 4 && claudeCalls.every(b => b.max_tokens === 4096));
+
+  // App: bolha final com a nota (controlador real, SSE real).
+  const an = await ask('claude', 'q [e2e:normal]');
+  const ac = await ask('claude', 'q [e2e:claude_max]');
+  const ag = await ask('gemini', 'q [e2e:gemini_max]');
+  const ae = await ask('gemini', 'q [e2e:gemini_empty_max]');
+  t('app: resposta completa → sem nota', an.text === 'Passo 1 do CLAUDE' && an.streaming === false, an.text);
+  t('app: Claude cortado → texto + nota no fim, selo mantido', ac.text === `Passo 1 do CLAUDE\n\n${NOTE}` && ac.fromManual === true && !ac.isError, ac.text);
+  t('app: Gemini cortado → texto + nota no fim', ag.text === `Passo 1 do GEMINI\n\n${NOTE}` && !ag.isError, ag.text);
+  t('app: Gemini sem texto → bolha de erro (isError, fica fora do histórico), sem a nota',
+    ae.text === 'ERR:A IA não gerou resposta — tente de novo.' && ae.isError === true && ae.streaming === false, ae.text);
+
+  // Cota (usuário comum, Firestore em memória): só resposta com texto é cobrada.
+  const usageOf = txt => S.parseSseText(txt).filter(e => e.type === 'usage').pop();
+  const u1 = await raw('claude', 'q [e2e:normal]', true, 'tok-user');
+  const u2 = await raw('gemini', 'q [e2e:gemini_empty_max]', true, 'tok-user');
+  const u3 = await raw('claude', 'q [e2e:claude_max]', true, 'tok-user');
+  const u4 = await raw('gemini', 'q [e2e:gemini_empty_max]', false, 'tok-user');
+  const u4b = JSON.parse(u4.txt);
+  t('cota: resposta normal → cobrada (used 0 → 1)', usageOf(u1.txt)?.used === 1 && !!doneOf(u1.txt), JSON.stringify(usageOf(u1.txt)));
+  t('cota: Gemini vazio → NÃO cobrada (used continua 1) + evento error', usageOf(u2.txt)?.used === 1 && errOf(u2.txt)?.error === 'empty_response', JSON.stringify(usageOf(u2.txt)));
+  t('cota: cortada com texto → cobrada (used 2) + done {truncated:true}', usageOf(u3.txt)?.used === 2 && doneOf(u3.txt)?.truncated === true, JSON.stringify(usageOf(u3.txt)));
+  t('cota: Gemini vazio sem stream → HTTP 502 {error:"empty_response"}, used continua 2',
+    u4.status === 502 && u4b.error === 'empty_response' && u4b.usage?.used === 2, u4.txt.slice(0, 200));
+
+  // Erros: linha de log com provider e model.
+  const e1 = await raw('claude', 'q [e2e:claude_500]', true);
+  const e2 = await raw('gemini', 'q [e2e:gemini_500]', true);
+  await new Promise(r => setTimeout(r, 100));
+  t('erro do Claude chega ao app como evento error', S.parseSseText(e1.txt).some(e => e.type === 'error'));
+  t('log de erro: "chat error provider=claude model=claude-sonnet-4-6 status=…"', /chat error provider=claude model=claude-sonnet-4-6 status=\d+/.test(serverOut));
+  t('log de erro: "chat error provider=gemini model=gemini-2.5-flash status=…"', /chat error provider=gemini model=gemini-2.5-flash status=\d+/.test(serverOut) && S.parseSseText(e2.txt).some(e => e.type === 'error'));
+
+  // Log de sucesso: provider, model, motivo de parada, truncated e thoughts (Gemini).
+  const okLines = serverOut.split('\n').filter(l => l.startsWith('{"provider"')).map(l => JSON.parse(l));
+  t('log de sucesso: Claude cortado → provider, model, stop=max_tokens, truncated=true',
+    okLines.some(l => l.provider === 'claude' && l.model === 'claude-sonnet-4-6' && l.stop === 'max_tokens' && l.truncated === true));
+  t('log de erro da resposta vazia: provider=gemini model=gemini-2.5-flash status=502', /chat error provider=gemini model=gemini-2.5-flash status=502: A IA não gerou resposta/.test(serverOut));
+  t('log da resposta vazia: stop=MAX_TOKENS, truncated=true, chars=0, thoughts=12288, empty=true',
+    okLines.some(l => l.provider === 'gemini' && l.model === 'gemini-2.5-flash' && l.stop === 'MAX_TOKENS' && l.truncated === true && l.chars === 0 && l.thoughts === 12288 && l.empty === true));
+  t('log de sucesso: Gemini STOP → truncated=false, thoughts=321',
+    okLines.some(l => l.provider === 'gemini' && l.stop === 'STOP' && l.truncated === false && l.thoughts === 321));
+  t('log não contém a chave (nem a falsa)', !serverOut.includes('fake-key-for-local-validation') && !/sk-ant|AIza/.test(serverOut));
+} finally {
+  stopServer();
+}
+
+// ── Nada saiu para a rede ───────────────────────────────────────────────────
+const escapes = readLog(LOG).filter(e => e.ESCAPE);
+t(`nenhuma tentativa de sair para a rede durante o teste do servidor (ESCAPE = ${escapes.length})`, escapes.length === 0, JSON.stringify(escapes));
+const upstream = readLog(LOG).filter(e => e.target);
+t('todas as chamadas de IA passaram pelos dublês (Anthropic e Google)', upstream.some(e => e.target === 'anthropic') && upstream.some(e => e.target === 'gemini'));
+
+console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
+process.exit(fail ? 1 : 0);

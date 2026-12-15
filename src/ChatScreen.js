@@ -35,6 +35,7 @@ function friendlyError(err) {
   if (msg.includes('GEMINI_API_KEY'))    return 'Provedor Gemini não configurado. Troque o modelo de IA no Drawer.';
   if (msg.includes('Resposta invalida')) return 'Resposta inesperada do servidor. Tente novamente.';
   if (msg.includes('Resposta vazia'))    return 'A IA não retornou resposta. Reformule a pergunta.';
+  if (msg.includes('empty_response') || msg.includes('A IA não gerou resposta')) return 'A IA não gerou resposta — tente de novo.';
   if (msg.includes('Failed to fetch') || msg.includes('Network request failed'))
     return 'Sem conexão com o servidor. Verifique sua internet.';
   return 'Erro: ' + msg;

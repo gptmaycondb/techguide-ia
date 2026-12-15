@@ -48,11 +48,22 @@ function buildClaudeParams(systemPrompt, messages, maxTokens, model) {
   };
 }
 
-function buildGeminiConfig(systemPrompt) {
+function parseHeadroom(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 32768 ? n : 8192;
+}
+const GEMINI_THINKING_HEADROOM = parseHeadroom(undefined);
+
+function buildGeminiConfig(systemPrompt, maxTokens) {
   return {
     systemInstruction: systemPrompt,
+    maxOutputTokens: (maxTokens || 3072) + GEMINI_THINKING_HEADROOM,
     ...(AI_TEMPERATURE === null ? {} : { temperature: AI_TEMPERATURE }),
   };
+}
+
+function isLengthStop(reason) {
+  return reason === 'max_tokens' || reason === 'MAX_TOKENS' || reason === 'length';
 }
 
 // ── buildGeminiMessages copiado VERBATIM de backend/server.js ─────────────────
@@ -341,6 +352,8 @@ console.log('[Sync guard] funções puras devem ser idênticas a backend/server.
     'claudeAcceptsTemperature',
     'buildClaudeParams',
     'buildGeminiConfig',
+    'parseHeadroom',
+    'isLengthStop',
     'buildGeminiMessages',
     'parseDailyLimit',
     'createRequireAuth',
@@ -731,7 +744,7 @@ console.log('\n[Temperature] AI_TEMPERATURE = 0.2 entra no payload de Claude e G
   check('AI_TEMPERATURE=0.5 respeitado', parseTemperature('0.5'), 0.5);
   check('valor inválido/fora de 0..1 volta para 0.2', [parseTemperature('abc'), parseTemperature('1.5')].join(), '0.2,0.2');
   check('callClaude usa buildClaudeParams', srcServer.includes('client.messages.stream(buildClaudeParams('), true);
-  check('callGemini usa buildGeminiConfig', srcServer.includes('config: buildGeminiConfig(systemPrompt)'), true);
+  check('callGemini usa buildGeminiConfig com o max_tokens do pedido', srcServer.includes('config: buildGeminiConfig(systemPrompt, maxTokens)'), true);
 
   const captured = {};
   const capture = name => async (url, init) => {

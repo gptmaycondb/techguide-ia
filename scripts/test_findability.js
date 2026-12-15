@@ -1765,6 +1765,50 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
       srcChatJs.indexOf('const requestId = createRequestId();') > 0 && srcChatJs.includes('      authToken,\n      requestId,\n'));
   }
 
+  // ── Resposta cortada pelo limite de tamanho: aviso no fim da bolha ─────
+  {
+    const NOTE = S.TRUNCATED_NOTE;
+    tst('nota com o texto aprovado (pede a pergunta de novo com o código, não "continue")',
+      NOTE === '⚠ Resposta cortada pelo limite de tamanho. Para ver o restante, repita a pergunta pedindo só a parte que faltou (ex.: "SC370-03: só os ajustes após o reparo").');
+    tst('withTruncatedNote: texto + linha em branco + nota; vazio → só a nota; nunca duplica',
+      S.withTruncatedNote('Passo 1') === `Passo 1\n\n${NOTE}` && S.withTruncatedNote('') === NOTE && S.withTruncatedNote(undefined) === NOTE &&
+      S.withTruncatedNote(S.withTruncatedNote('Passo 1')) === `Passo 1\n\n${NOTE}`);
+    const red = evs => S.reduceSseEvents(S.initialStreamState(), evs, e => 'ERRO:' + e.message);
+    const apply = st => S.applyStreamState({ id: 1, role: 'ai', text: '', streaming: true }, st, GROUND);
+    const cut = apply(red([{ type: 'delta', text: 'Passo 1\nPasso 2' }, { type: 'done', foundInManual: true, truncated: true }]));
+    tst('SSE: done {truncated:true} → texto + nota no fim, sem cursor, selo mantido, não é erro',
+      cut.text === `Passo 1\nPasso 2\n\n${NOTE}` && cut.streaming === false && cut.source === GROUND.source && cut.fromManual === true && !cut.isError);
+    const ok = apply(red([{ type: 'delta', text: 'Tudo' }, { type: 'done', foundInManual: true }]));
+    const okFalse = apply(red([{ type: 'delta', text: 'Tudo' }, { type: 'done', truncated: false }]));
+    const okStr = apply(red([{ type: 'delta', text: 'Tudo' }, { type: 'done', truncated: 'true' }]));
+    tst('SSE: done sem truncated (ou false, ou não-booleano) → sem nota', ok.text === 'Tudo' && okFalse.text === 'Tudo' && okStr.text === 'Tudo');
+    const empty = apply(red([{ type: 'done', truncated: true }]));
+    tst('SSE: cortada sem nenhum texto → só a nota (defesa; o backend manda isso como erro empty_response)', empty.text === NOTE && empty.streaming === false);
+    const err = apply(red([{ type: 'delta', text: 'a' }, { type: 'done', truncated: true }, { type: 'error', message: 'x' }]));
+    tst('SSE: erro depois do done → bolha de erro sem a nota', err.text === 'ERRO:x' && err.isError === true);
+    // Em lotes: o done cortado num onprogress, nada depois → nota aplicada uma vez só.
+    let st = S.reduceSseEvents(S.initialStreamState(), [{ type: 'delta', text: 'A' }], () => '');
+    st = S.reduceSseEvents(st, [{ type: 'delta', text: 'B' }, { type: 'done', truncated: true }], () => '');
+    st = S.reduceSseEvents(st, [], () => '');
+    tst('SSE em lotes: flag sobrevive a lotes seguintes e a nota sai uma vez', apply(st).text === `AB\n\n${NOTE}`);
+
+    // Controlador real (chatRequest), SSE e fallback JSON
+    const h1 = harness();
+    h1.xhr().feed(ev({ type: 'delta', text: 'Passo 1' }) + ev({ type: 'done', foundInManual: true, truncated: true })); h1.xhr().finish(200);
+    tst('controlador, SSE: bolha final = texto + nota', h1.msgs[0].text === `Passo 1\n\n${NOTE}` && h1.msgs[0].streaming === false);
+    const h2 = harness();
+    h2.xhr().responseText = JSON.stringify({ content: [{ text: 'Passo 1' }], foundInManual: true, truncated: true }); h2.xhr().finish(200);
+    tst('controlador, JSON não-stream truncated:true → texto + nota', h2.msgs[0].text === `Passo 1\n\n${NOTE}` && h2.msgs[0].source === GROUND.source);
+    const h3 = harness();
+    h3.xhr().responseText = JSON.stringify({ content: [{ text: '' }], truncated: true }); h3.xhr().finish(200);
+    tst('controlador, JSON cortado vazio → só a nota (defesa; não vira "Resposta vazia")', h3.msgs[0].text === NOTE && !h3.msgs[0].isError);
+    tst('ChatScreen: friendlyError traduz empty_response para "A IA não gerou resposta — tente de novo."',
+      srcChatJs.includes("if (msg.includes('empty_response') || msg.includes('A IA não gerou resposta')) return 'A IA não gerou resposta — tente de novo.';"));
+    const h4 = harness();
+    h4.xhr().responseText = JSON.stringify({ content: [{ text: 'ok' }] }); h4.xhr().finish(200);
+    tst('controlador, JSON sem truncated → sem nota', h4.msgs[0].text === 'ok');
+  }
+
   // ── Bolhas: durante o stream só a bolha em andamento recebe props novas ──
   {
     const manual = { id: 'm', label: 'L', brand: 'hp' };
@@ -1941,6 +1985,43 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
     t(`${q}: mode=manual, selo "● Manual", trechos + "${GROUNDED}"`, g.mode === 'manual' && g.foundInManual && prompt.includes('TRECHOS DO MANUAL') && prompt.includes(GROUNDED) && prompt.toLowerCase().includes(must.toLowerCase()) && !prompt.includes('NÃO LOCALIZADO'));
   }
 
+  // Aviso de resposta cortada: a pergunta sugerida acha os trechos; "continue" sozinho não.
+  // Busca REAL do app (src/search.js com os índices) e searchKeys reais do MP C3004 (data.js).
+  {
+    const { writeFileSync, mkdtempSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const srcSearchReal = readFileSync(resolve(ROOT, 'src/search.js'), 'utf8')
+      .replace("import searchData from '../assets/search_index.json';", 'const searchData = globalThis.__TG_SEARCH_DATA;')
+      .replace("import errorCodesData from '../assets/error_codes_index.json';", 'const errorCodesData = globalThis.__TG_ERROR_CODES;');
+    globalThis.__TG_SEARCH_DATA = searchData;
+    globalThis.__TG_ERROR_CODES = errorCodesData;
+    const realFile = resolve(mkdtempSync(resolve(tmpdir(), 'tg-search-')), 'search.mjs');
+    writeFileSync(realFile, srcSearchReal);
+    const SR = await import('file://' + realFile);
+    const D = await import('../src/data.js');
+    const mp = D.ALL_MANUALS.find(m => m.id === 'ricoh_mpc3004');
+    const realRun = q => P.assembleChatContext({
+      query: q, searchKeys: mp.searchKeys, basePrompt: BASE,
+      manualChunks: mp.searchKeys.flatMap(k => SR.searchManual(q, k, 3)),
+      search: { searchErrorCode: SR.searchErrorCode, errorCodeExists: SR.errorCodeExists, hasRelevantContent: SR.hasRelevantContent, computeFoundInManual: SR.computeFoundInManual },
+    });
+    const ex = realRun('SC370-03: só os ajustes após o reparo');
+    t('exemplo do aviso "SC370-03: só os ajustes após o reparo" (MP C3004) → mode=manual, selo "● Manual", trechos do SC370',
+      ex.grounding.mode === 'manual' && ex.foundInManual === true && ex.systemPrompt.includes('TRECHOS DO MANUAL') &&
+      ex.systemPrompt.includes('SC370 (TM (ID) SENSOR CALIBRATION ERROR)') && !ex.systemPrompt.includes('NÃO LOCALIZADO'));
+    // "continue" logo depois de uma resposta cortada do SC370-03: a busca não acha o SC370.
+    // Comportamento registrado (não corrigido aqui): "continue" casa com a palavra inglesa nos
+    // manuais → mode=manual com trechos sem relação (selo "● Manual" falso); "continua" → not_found.
+    for (const q of ['continue', 'continua']) {
+      const r = realRun(q);
+      console.log(`    ↳ "${q}" sozinho (MP C3004): mode=${r.grounding.mode}, foundInManual=${r.foundInManual}, trechos=${r.chunks.length}`);
+      t(`"${q}" sozinho (MP C3004) → nenhum trecho do SC370 (a continuação não acha a parte que faltou)`,
+        !r.systemPrompt.includes('SC370') && !r.chunks.some(c => c.includes('SC370')));
+    }
+    t('"continue" → mode=manual com trechos sem relação; "continua" → not_found (registrado)',
+      realRun('continue').grounding.mode === 'manual' && realRun('continua').grounding.mode === 'not_found');
+  }
+
   // Colisão SC541-01: MP 2555 usa a própria entrada; SP 3710 não tem o subcódigo → código base SC541 do SP 3710
   {
     const mp = run('SC541-01', KEYS.mp2555Series, [], [false]);
@@ -2002,9 +2083,13 @@ console.log('\n[data.js prompts] sem pedido de resposta longa; ação por públi
   for (const m of manuals) {
     const { user, tech } = m.prompts;
     t(`${m.id}: nenhum pedido de resposta longa (user e tech)`, LONG.every(w => !user.includes(w) && !tech.includes(w)));
-    t(`${m.id}: tech curto e direto, 1ª linha = código + descrição, procedimento completo`,
+    t(`${m.id}: tech curto e direto, 1ª linha = código + descrição original + tradução, procedimento completo traduzido`,
       tech.includes('responda de forma curta e direta, so o que foi perguntado.') &&
-      tech.includes('a primeira linha e o codigo e a descricao do manual') && tech.includes('O procedimento do manual vai completo, sem enfeite.'));
+      tech.includes('a primeira linha e o codigo, a descricao original do manual e a traducao entre parenteses;') &&
+      tech.includes('O procedimento do manual vai completo, traduzido, sem enfeite.'));
+    // Alinhado ao IDIOMA do backend: nada no prompt pede o texto do manual sem tradução.
+    t(`${m.id}: tech sem instrução que contradiz a tradução`,
+      !tech.includes('a primeira linha e o codigo e a descricao do manual;') && !tech.includes('vai completo, sem enfeite'));
     t(`${m.id}: tech usa só a ação para onsite technicians`, tech.includes(TECH_AUD) && !tech.includes(USER_AUD));
     t(`${m.id}: user curto e só a ação para clientes + quando chamar o técnico`,
       user.includes('curta e direta, so o que foi perguntado.') && user.includes(USER_AUD) && !user.includes(TECH_AUD));
