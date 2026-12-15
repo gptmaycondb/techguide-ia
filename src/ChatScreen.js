@@ -4,9 +4,9 @@ import {
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
   Linking, KeyboardAvoidingView, Platform, Alert, AppState, unstable_batchedUpdates,
 } from 'react-native';
-import { searchManual, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, MANUAL_INDEX_MAP } from './search';
+import { searchManual, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
-import { assembleChatContext } from './chatPrompt';
+import { assembleChatContext, resolveSearchQuery, courtesyReply } from './chatPrompt';
 import {
   loadModel, loadEmbeddings, unloadEmbeddings,
   isModelReady, semanticSearchManual,
@@ -57,7 +57,20 @@ export const MAX_HISTORY_PAIRS = 2;
 
 export function isCompleteAnswer(m) {
   return !!m && m.role === 'ai' && typeof m.text === 'string' && m.text.trim() !== '' &&
-    !m.isError && !m.streaming && !m.offline;
+    !m.isError && !m.streaming && !m.offline && !m.local;
+}
+
+// Perguntas do fim da conversa cuja resposta ficou FORA do histórico (interrompida, erro, offline,
+// cortesia respondida pelo app), da mais antiga para a mais recente. Para na última resposta completa.
+export function failedTailQuestions(previousMessages) {
+  const list = previousMessages.filter(m => m.role !== 'errorCode');
+  const out = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if (isCompleteAnswer(m)) break;
+    if (m.role === 'user' && m.text) out.unshift(m.text);
+  }
+  return out;
 }
 
 export function buildChatHistory(previousMessages, currentQuestion) {
@@ -284,23 +297,41 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     setLoading(true);
     scrollToBottom();
 
-    // Até MAX_HISTORY_PAIRS pares completos das mensagens ANTERIORES + a pergunta atual (q) por último
-    const history = buildChatHistory(messages, q);
+    // Mensagem sem assunto (src/chatPrompt.js), só com as mensagens DESTE equipamento:
+    // - continuação ("continue", "explica melhor", "repete") herda a busca da última pergunta com
+    //   assunto; se a última resposta ficou fora do histórico (interrompida/erro), herda a pergunta
+    //   DELA e a IA recebe essa pergunta inteira (aiQuestion);
+    // - cortesia ("obrigado", "bom dia", "ok, entendi") o próprio app responde, sem servidor.
+    const searchDeps = { searchErrorCode, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms };
+    const previousQuestions = buildChatHistory(messages, q).slice(0, -1).filter(m => m.role === 'user').map(m => m.content);
+    const { kind, searchQuery, aiQuestion } = resolveSearchQuery({
+      query: q, previousQuestions, failedQuestions: failedTailQuestions(messages), search: searchDeps,
+    });
+    if (kind === 'courtesy') {
+      // Fora do histórico enviado à IA (local: true); não gasta consulta nem pedido da IA; funciona offline.
+      setMessages(m => [...m, { id: Date.now() + 1, role: 'ai', text: courtesyReply(q), streaming: false, local: true }]);
+      setLoading(false);
+      scrollToBottom();
+      return;
+    }
+
+    // Até MAX_HISTORY_PAIRS pares completos das mensagens ANTERIORES + a pergunta para a IA por último
+    const history = buildChatHistory(messages, aiQuestion);
 
     const errorEntries = searchErrorCodeEntries(q, searchKeys);
     // Busca semântica on-device quando modelo está pronto; fallback keyword se ainda não carregou
     const rawManualChunks = isModelReady()
-      ? await semanticSearchManual(q, searchKeys, 5)
-      : searchKeys.flatMap(k => searchManual(q, k, 3));
+      ? await semanticSearchManual(searchQuery, searchKeys, 5)
+      : searchKeys.flatMap(k => searchManual(searchQuery, k, 3));
     // Fonte única de verdade (src/chatPrompt.js): a mesma decisão gera o selo e o bloco de
     // contexto do prompt. Código com formato de erro inexistente no índice deste equipamento
     // vira "não localizado", independente da busca semântica.
     const { systemPrompt, chunks, foundInManual } = assembleChatContext({
-      query: q,
+      query: searchQuery,
       searchKeys,
       basePrompt: manual.prompts?.[mode] || manual.prompts?.user || '',
       manualChunks: rawManualChunks,
-      search: { searchErrorCode, errorCodeExists, hasRelevantContent, computeFoundInManual },
+      search: searchDeps,
     });
 
     if (errorEntries.length) {

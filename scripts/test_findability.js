@@ -132,12 +132,23 @@ function createRequestId(now = Date.now(), random = Math.random) {
   return `${now.toString(36)}-${first}-${second}`;
 }
 
-// buildChatHistory + isCompleteAnswer copiados VERBATIM de src/ChatScreen.js (sync guard abaixo)
+// buildChatHistory + isCompleteAnswer + failedTailQuestions copiados VERBATIM de src/ChatScreen.js (sync guard abaixo)
 const MAX_HISTORY_PAIRS = 2;
 
 function isCompleteAnswer(m) {
   return !!m && m.role === 'ai' && typeof m.text === 'string' && m.text.trim() !== '' &&
-    !m.isError && !m.streaming && !m.offline;
+    !m.isError && !m.streaming && !m.offline && !m.local;
+}
+
+function failedTailQuestions(previousMessages) {
+  const list = previousMessages.filter(m => m.role !== 'errorCode');
+  const out = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if (isCompleteAnswer(m)) break;
+    if (m.role === 'user' && m.text) out.unshift(m.text);
+  }
+  return out;
 }
 
 function buildChatHistory(previousMessages, currentQuestion) {
@@ -294,6 +305,7 @@ console.log('[Sync guard] Verificando sincronização com src/search.js e src/Ch
     ['createRequestId',      srcChatJs],
     ['buildChatHistory',     srcChatJs],
     ['isCompleteAnswer',     srcChatJs],
+    ['failedTailQuestions',  srcChatJs],
     ['getMessageCopyText',   srcChatJs],
   ]) {
     const srcNorm  = normalize(extractFn(src,     fn));
@@ -431,10 +443,11 @@ console.log('\n[Chat history] card local nao segue para provider; so pares compl
 
   // Chamada exatamente como o ChatScreen faz: buildChatHistory(messages, q), antes do card e da bolha
   {
+    // aiQuestion = q, exceto na continuação de uma resposta que ficou fora do histórico (src/chatPrompt.js)
     const call = srcChatJs.match(/const history = buildChatHistory\(([^)]*)\);/);
-    t('ChatScreen chama buildChatHistory(messages, q)', !!call && call[1] === 'messages, q');
+    t('ChatScreen chama buildChatHistory(messages, aiQuestion)', !!call && call[1] === 'messages, aiQuestion');
     t('q é o mesmo texto da mensagem do usuário', srcChatJs.includes("const userMsg = { id: Date.now(), role: 'user', text: q };"));
-    const iHist = srcChatJs.indexOf('const history = buildChatHistory(messages, q);');
+    const iHist = srcChatJs.indexOf('const history = buildChatHistory(messages, aiQuestion);');
     t('histórico é montado antes do card de código e da bolha da IA',
       iHist > 0 && iHist < srcChatJs.indexOf("role: 'errorCode', entries: errorEntries") &&
       iHist < srcChatJs.indexOf("role: 'ai', text: '', streaming: true"));
@@ -2061,7 +2074,7 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
     t(`${q}: mode=manual, selo "● Manual", trechos + "${GROUNDED}"`, g.mode === 'manual' && g.foundInManual && prompt.includes('TRECHOS DO MANUAL') && prompt.includes(GROUNDED) && prompt.toLowerCase().includes(must.toLowerCase()) && !prompt.includes('NÃO LOCALIZADO'));
   }
 
-  // Aviso de resposta cortada: a pergunta sugerida acha os trechos; "continue" sozinho não.
+  // Aviso de resposta cortada e conversa (continuação/cortesia) com a busca real.
   // Busca REAL do app (src/search.js com os índices) e searchKeys reais do MP C3004 (data.js).
   {
     const { writeFileSync, mkdtempSync } = await import('fs');
@@ -2085,17 +2098,114 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
     t('exemplo do aviso "SC370-03: só os ajustes após o reparo" (MP C3004) → mode=manual, selo "● Manual", trechos do SC370',
       ex.grounding.mode === 'manual' && ex.foundInManual === true && ex.systemPrompt.includes('TRECHOS DO MANUAL') &&
       ex.systemPrompt.includes('SC370 (TM (ID) SENSOR CALIBRATION ERROR)') && !ex.systemPrompt.includes('NÃO LOCALIZADO'));
-    // "continue" logo depois de uma resposta cortada do SC370-03: a busca não acha o SC370.
-    // Comportamento registrado (não corrigido aqui): "continue" casa com a palavra inglesa nos
-    // manuais → mode=manual com trechos sem relação (selo "● Manual" falso); "continua" → not_found.
-    for (const q of ['continue', 'continua']) {
-      const r = realRun(q);
-      console.log(`    ↳ "${q}" sozinho (MP C3004): mode=${r.grounding.mode}, foundInManual=${r.foundInManual}, trechos=${r.chunks.length}`);
-      t(`"${q}" sozinho (MP C3004) → nenhum trecho do SC370 (a continuação não acha a parte que faltou)`,
-        !r.systemPrompt.includes('SC370') && !r.chunks.some(c => c.includes('SC370')));
+    // ── Selo × conversa: continuação herda a busca, cortesia respondida pelo app, o resto "geral" ──
+    const depsR = { searchErrorCode: SR.searchErrorCode, errorCodeExists: SR.errorCodeExists, hasRelevantContent: SR.hasRelevantContent, computeFoundInManual: SR.computeFoundInManual, queryTerms: SR.queryTerms };
+    // Mesmo fluxo do ChatScreen.send: resolveSearchQuery → cortesia local OU busca com searchQuery → assembleChatContext
+    const flow = (m, q, previousQuestions = [], failedQuestions = []) => {
+      const r = P.resolveSearchQuery({ query: q, previousQuestions, failedQuestions, search: depsR });
+      if (r.kind === 'courtesy') return { ...r, local: P.courtesyReply(q), foundInManual: false, chunks: [], called: false };
+      const manualChunks = m.searchKeys.flatMap(k => SR.searchManual(r.searchQuery, k, 3));
+      return { ...P.assembleChatContext({ query: r.searchQuery, searchKeys: m.searchKeys, basePrompt: BASE, manualChunks, search: depsR }), ...r, called: true };
+    };
+    const CONV = ['continue', 'continua', 'continue a resposta', 'pode continuar?', 'e depois?', 'explique melhor', 'não entendi', 'obrigado', 'bom dia', 'ok',
+      'pode detalhar o passo 3?', 'resuma', 'qual a capital da França?', 'quem ganhou a copa de 2002?', 'continue de onde parou', 'e o passo 4?', 'pode explicar de novo?', 'boa tarde', 'valeu'];
+    const COURTESY = ['obrigado', 'bom dia', 'ok', 'boa tarde', 'valeu', 'muito obrigado', 'Obrigada!', 'olá', 'boa noite', 'tchau', 'entendi', 'ok, entendi', 'Entendido.'];
+    const CONTINUATION = ['continue', 'continua', 'continue a resposta', 'pode continuar?', 'e depois?', 'explique melhor', 'não entendi', 'nao entendi',
+      'pode detalhar o passo 3?', 'resuma', 'continue de onde parou', 'e o passo 4?', 'pode explicar de novo?', 'ok, continue', 'obrigado, explica melhor',
+      'repete', 'repita por favor', 'pode repetir?', 'tenta de novo', 'tente novamente', 'pode tentar de novo?', 'entendi, mas explica melhor'];
+    const models = D.ALL_MANUALS;
+    // 1) 7 modelos × 19 frases = 133, sem pergunta anterior: no máximo 1 selo (resíduo medido: "capital" no E826)
+    let selo = 0; const comSelo = [];
+    for (const m of models) for (const q of CONV) { const r = flow(m, q); if (r.foundInManual) { selo++; comSelo.push(`${m.id}:${q}`); } }
+    t(`conversa sem pergunta anterior (${models.length} modelos × ${CONV.length} frases = ${models.length * CONV.length}): selo "● Manual" em no máximo 1 (era 73) — ${selo}: ${comSelo.join(', ') || '-'}`,
+      models.length * CONV.length === 133 && selo <= 1 && comSelo.every(x => x === 'hp_e826:qual a capital da França?'));
+    // 2) classificação
+    t('cortesia ("obrigado", "bom dia", "ok", "valeu", "olá", "entendi", "ok, entendi"…) → courtesy',
+      COURTESY.every(q => P.classifyMessage(q, depsR) === 'courtesy'));
+    t('continuação ("continue", "não entendi", "repete", "tenta de novo", "pode explicar de novo?", "ok, continue"…) → continuation',
+      CONTINUATION.every(q => P.classifyMessage(q, depsR) === 'continuation'));
+    t('"hmm", "?" e "" → sem assunto, nem continuação nem cortesia (não herda; "geral")',
+      ['?', '...', ''].every(q => P.classifyMessage(q, depsR) === 'none') && flow(mp, 'hmm').foundInManual === false);
+    t('pergunta com código ou termo técnico → subject (não herda): "SC672-11", "como trocar o fusor", "continue o procedimento do SC672-11", "tentar imprimir pela bandeja 2"',
+      ['SC672-11', 'como trocar o fusor', 'continue o procedimento do SC672-11', 'atolamento na bandeja 2', 'tentar imprimir pela bandeja 2'].every(q => P.classifyMessage(q, depsR) === 'subject'));
+    // 3) cortesia: o app responde (sem servidor), sem selo, nunca herda
+    let courtesyOk = true;
+    for (const m of models) for (const q of COURTESY) {
+      const r = flow(m, q, ['SC672-11'], ['66.80.03']);
+      if (r.kind !== 'courtesy' || r.called || r.foundInManual || r.searchQuery !== q || r.inheritedFrom !== null || !Object.values(P.COURTESY_REPLIES).includes(r.local)) courtesyOk = false;
     }
-    t('"continue" → mode=manual com trechos sem relação; "continua" → not_found (registrado)',
-      realRun('continue').grounding.mode === 'manual' && realRun('continua').grounding.mode === 'not_found');
+    t(`cortesia (${models.length} modelos × ${COURTESY.length}, com perguntas anteriores): respondida pelo app, sem chamar o servidor, sem selo, não herda`, courtesyOk);
+    t('"tchau" → "Até mais! Se precisar, é só chamar." (despedida); "obrigado, tchau" → agradecimento',
+      P.courtesyReply('tchau') === 'Até mais! Se precisar, é só chamar.' && P.courtesyReply('ok, tchau!') === P.COURTESY_REPLIES.bye &&
+      P.courtesyReply('obrigado, tchau') === P.COURTESY_REPLIES.thanks);
+    t('textos da cortesia: agradecimento / cumprimento / "ok"',
+      P.courtesyReply('muito obrigado') === P.COURTESY_REPLIES.thanks && P.courtesyReply('valeu!') === P.COURTESY_REPLIES.thanks &&
+      P.courtesyReply('bom dia') === P.COURTESY_REPLIES.greeting && P.courtesyReply('olá') === P.COURTESY_REPLIES.greeting &&
+      P.courtesyReply('ok, entendi') === P.COURTESY_REPLIES.ack && P.courtesyReply('bom dia, obrigado') === P.COURTESY_REPLIES.thanks &&
+      Object.values(P.COURTESY_REPLIES).every(x => x.length <= 80 && !/localizad|manual/i.test(x)));
+    t('COURTESY_INSTRUCTION removido (cortesia não vai mais ao servidor)', !('COURTESY_INSTRUCTION' in P) && !readFileSync(resolve(ROOT, 'src/chatPrompt.js'), 'utf8').includes('MENSAGEM DE CORTESIA'));
+    // 4) continuação herda a última pergunta ANTERIOR com assunto (histórico)
+    const c1 = flow(mp, 'continue', ['SC672-11']);
+    t('MP C3004: "SC672-11" (completa) → "continue" herda a busca: trechos do SC672, selo "● Manual"; IA recebe "continue"',
+      c1.kind === 'continuation' && c1.searchQuery === 'SC672-11 continue' && c1.aiQuestion === 'continue' && c1.foundInManual && c1.chunks.some(c => c.includes('SC672')));
+    const c2 = flow(mp, 'continue', ['SC672-11', 'continue']);
+    t('"continue" depois de "continue": pula a pergunta sem assunto e acha o SC672-11',
+      c2.searchQuery === 'SC672-11 continue' && c2.chunks.some(c => c.includes('SC672')));
+    const c3 = flow(mp, 'e o passo 4?', ['como trocar o toner', 'SC370-03']);
+    t('herda a MAIS RECENTE com assunto (SC370-03, não "como trocar o toner")', c3.searchQuery === 'SC370-03 e o passo 4?' && c3.chunks.some(c => c.includes('SC370')));
+    const c4 = flow(mp, 'continue');
+    t('"continue" sem pergunta anterior → "geral" (decisão 2), sem herdar', c4.kind === 'none' && !c4.foundInManual && c4.searchQuery === 'continue');
+    // 5) A: resposta INTERROMPIDA fica fora do histórico → a continuação herda a pergunta DELA e a IA a recebe inteira
+    const U = text => ({ role: 'user', text });
+    const AI = (text, extra = {}) => ({ role: 'ai', text, streaming: false, ...extra });
+    const conv = [U('SC370-03'), AI('Resposta completa do SC370-03'), U('SC672-11'), AI('Parte da resposta\n\n⚠ Resposta interrompida — pergunte de novo.', { isError: true, interrupted: true })];
+    const prevQ = buildChatHistory(conv, 'continue').slice(0, -1).filter(m => m.role === 'user').map(m => m.content);
+    const failQ = failedTailQuestions(conv);
+    const a1 = flow(mp, 'continue', prevQ, failQ);
+    t('A: SC370-03 (completa) → SC672-11 (interrompida) → "continue": histórico só tem SC370-03, failedTailQuestions = [SC672-11]',
+      JSON.stringify(prevQ) === '["SC370-03"]' && JSON.stringify(failQ) === '["SC672-11"]');
+    t('A: "continue" busca e pergunta à IA "SC672-11" (nunca SC370-03); trechos do SC672, selo "● Manual"',
+      a1.searchQuery === 'SC672-11' && a1.aiQuestion === 'SC672-11' && a1.inheritedFrom === 'SC672-11' && a1.chunks.some(c => c.includes('SC672')) &&
+      !a1.searchQuery.includes('SC370') && !a1.errorChunks.some(c => c.includes('SC370')) && a1.foundInManual);
+    const conv2 = [...conv, U('continue'), AI('Erro: Sem conexão com o servidor.', { isError: true })];
+    const a2 = flow(mp, 'repete', buildChatHistory(conv2, 'repete').slice(0, -1).filter(m => m.role === 'user').map(m => m.content), failedTailQuestions(conv2));
+    t('A: SC672-11 interrompida → "continue" com erro → "repete": ainda herda SC672-11 (pula o "continue" sem assunto)',
+      JSON.stringify(failedTailQuestions(conv2)) === '["SC672-11","continue"]' && a2.aiQuestion === 'SC672-11');
+    const conv3 = [U('SC672-11'), AI('Resposta completa'), U('obrigado'), AI(P.COURTESY_REPLIES.thanks, { local: true })];
+    const a3 = flow(mp, 'explica melhor', buildChatHistory(conv3, 'x').slice(0, -1).filter(m => m.role === 'user').map(m => m.content), failedTailQuestions(conv3));
+    t('cortesia local fica fora do histórico; "explica melhor" depois de "obrigado" herda o SC672-11 do histórico (IA recebe "explica melhor")',
+      JSON.stringify(buildChatHistory(conv3, 'x').map(m => m.content)) === '["SC672-11","Resposta completa","x"]' &&
+      a3.searchQuery === 'SC672-11 explica melhor' && a3.aiQuestion === 'explica melhor');
+    t('resposta OFFLINE também fica fora do histórico (failedTailQuestions a inclui)',
+      JSON.stringify(failedTailQuestions([U('SC672-11'), AI('ok', {}), U('SC541'), AI('Modo offline…', { offline: true })])) === '["SC541"]');
+    // 6) só o mesmo equipamento: as perguntas vêm das mensagens deste equipamento; código de outro não acha nada daqui
+    const e1 = flow(D.ALL_MANUALS.find(m => m.id === 'mfpe52645'), 'continue', ['66.80.03']);
+    t('E52645: "66.80.03" → "continue" herda e acha o Stapler malfunction', e1.foundInManual && e1.chunks.some(c => c.includes('Stapler malfunction')));
+    const e2 = flow(mp, 'continue', ['66.80.03']);
+    t('MP C3004 com "66.80.03" (código HP) no histórico → sem trecho HP (busca só nas keys do MP C3004)',
+      !e2.chunks.some(c => c.includes('Stapler malfunction')) && !e2.foundInManual);
+    // 7) 238 sugestões do data.js: todas com assunto; nenhuma perde o selo (215 medidas antes da mudança)
+    const sugg = models.flatMap(m => Object.values(m.topics?.tech || {}).flat().concat(Object.values(m.topics?.user || {}).flat()).map(q => [m, q]));
+    const subj = sugg.filter(([, q]) => P.classifyMessage(q, depsR) === 'subject').length;
+    const suggSelo = sugg.filter(([m, q]) => flow(m, q, ['SC672-11']).foundInManual).length;
+    t(`sugestões do data.js (${sugg.length}): todas com assunto (não herdam) — ${subj}/${sugg.length}`, subj === sugg.length);
+    t(`sugestões do data.js: selo em ${suggSelo}/${sugg.length} (≥ 215, o valor de antes)`, suggSelo >= 215);
+    // 8) as palavras das listas são stopwords (não contam como termo) e "não" com acento também
+    t('palavras de continuação e cortesia não contam como termo (stopwords)',
+      [...P.CONTINUATION_WORDS, ...P.COURTESY_WORDS, 'não', 'próximo', 'próxima', 'olá'].every(w => SR.queryTerms(w).length === 0));
+    // 9) ChatScreen usa a mesma decisão e só as mensagens deste equipamento
+    t('ChatScreen: perguntas anteriores = histórico + failedTailQuestions, ambos de messages (deste equipamento)',
+      srcChatJs.includes("const previousQuestions = buildChatHistory(messages, q).slice(0, -1).filter(m => m.role === 'user').map(m => m.content);") &&
+      srcChatJs.includes('query: q, previousQuestions, failedQuestions: failedTailQuestions(messages), search: searchDeps,'));
+    const iCourtesy = srcChatJs.indexOf("if (kind === 'courtesy') {");
+    t('ChatScreen: cortesia respondida pelo app (courtesyReply, local: true) ANTES do offline, do token e do envio',
+      iCourtesy > 0 && srcChatJs.includes("text: courtesyReply(q), streaming: false, local: true }") &&
+      iCourtesy < srcChatJs.indexOf('if (!isOnline) {') && iCourtesy < srcChatJs.indexOf('authToken = await getValidToken();') &&
+      iCourtesy < srcChatJs.indexOf('const request = createChatRequest({'));
+    t('ChatScreen: busca com searchQuery; IA recebe aiQuestion no histórico',
+      srcChatJs.includes('semanticSearchManual(searchQuery, searchKeys, 5)') && srcChatJs.includes('searchManual(searchQuery, k, 3)') &&
+      srcChatJs.includes('query: searchQuery,') && srcChatJs.includes('const history = buildChatHistory(messages, aiQuestion);'));
+    t('ChatScreen: cartão de código só pelo que foi digitado agora (searchErrorCodeEntries(q, …))', srcChatJs.includes('const errorEntries = searchErrorCodeEntries(q, searchKeys);'));
   }
 
   // Colisão SC541-01: MP 2555 usa a própria entrada; SP 3710 não tem o subcódigo → código base SC541 do SP 3710

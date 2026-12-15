@@ -42,6 +42,71 @@ export function extractErrorCodes(query) {
   return uniq.filter(c => !uniq.some(o => o.length > c.length && o.startsWith(c)));
 }
 
+// ── Mensagem sem assunto técnico (nenhum termo nem código) ──────────────────
+// continuation: pede para continuar/explicar a resposta anterior → herda a busca da última
+//   pergunta ANTERIOR com assunto (só as que já vão no histórico do mesmo equipamento).
+// courtesy: só agradecimento/cumprimento/"ok" → o próprio app responde (courtesyReply), sem servidor.
+// none: o resto (ex.: "hmm") → "geral", como antes.
+// As palavras das duas listas são stopwords em src/search.js (não contam como termo).
+const plainWords = text => (text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g) || []);
+export const CONTINUATION_WORDS = new Set([
+  'continue', 'continua', 'continuar', 'continuando', 'depois', 'explica', 'explicar', 'explique',
+  'detalhe', 'detalhar', 'detalhes', 'passo', 'passos', 'resuma', 'resumo',
+  'melhor', 'mais', 'novo', 'nova', 'restante', 'proximo', 'proxima',
+  'repete', 'repita', 'repetir', 'tenta', 'tente', 'tentar',
+]);
+// "entendi" sozinho é cortesia ("ok, entendi"); com "não" ("não entendi") é continuação.
+const UNDERSTOOD_WORDS = new Set(['entendi', 'entender', 'entendo', 'entendido']);
+const THANKS_WORDS = new Set(['obrigado', 'obrigada', 'valeu']);
+const GREETING_WORDS = new Set(['bom', 'boa', 'dia', 'tarde', 'noite', 'ola', 'oi']);
+export const COURTESY_WORDS = new Set([...THANKS_WORDS, ...GREETING_WORDS, ...UNDERSTOOD_WORDS, 'ok', 'okay', 'tchau']);
+
+function hasSubject(text, search) {
+  return extractErrorCodes(text).length > 0 || search.queryTerms(text).length > 0;
+}
+
+export function classifyMessage(query, search) {
+  if (hasSubject(query, search)) return 'subject';
+  const words = plainWords(query);
+  if (words.some(w => CONTINUATION_WORDS.has(w))) return 'continuation';
+  if (words.includes('nao') && words.some(w => UNDERSTOOD_WORDS.has(w))) return 'continuation';
+  if (words.some(w => COURTESY_WORDS.has(w))) return 'courtesy';
+  return 'none';
+}
+
+// Cortesia respondida pelo próprio app (sem servidor, sem cota, funciona offline).
+export const COURTESY_REPLIES = {
+  thanks: 'De nada! Se precisar, é só perguntar.',
+  greeting: 'Olá! Digite o código de erro ou a sua dúvida sobre o equipamento.',
+  ack: 'Certo! Se precisar, é só perguntar.',
+  bye: 'Até mais! Se precisar, é só chamar.',
+};
+export function courtesyReply(query) {
+  const words = plainWords(query);
+  if (words.some(w => THANKS_WORDS.has(w))) return COURTESY_REPLIES.thanks;
+  if (words.some(w => GREETING_WORDS.has(w))) return COURTESY_REPLIES.greeting;
+  if (words.includes('tchau')) return COURTESY_REPLIES.bye;
+  return COURTESY_REPLIES.ack;
+}
+
+// Texto usado na busca e pergunta enviada à IA.
+// previousQuestions = perguntas do histórico enviado à IA (pares completos, mais antiga → mais nova).
+// failedQuestions = perguntas do fim da conversa cuja resposta ficou FORA do histórico (interrompida,
+//   erro, offline), mais antiga → mais nova. Têm prioridade: "continue" depois de uma resposta
+//   interrompida herda a pergunta DELA, e a IA recebe essa pergunta inteira (aiQuestion), porque
+//   ela não está no histórico. A bolha do técnico continua mostrando o que ele digitou.
+// Continuação sem pergunta anterior com assunto → 'none' ("geral", como antes).
+export function resolveSearchQuery({ query, previousQuestions = [], failedQuestions = [], search }) {
+  const kind = classifyMessage(query, search);
+  const plain = { kind, searchQuery: query, aiQuestion: query, inheritedFrom: null };
+  if (kind !== 'continuation') return plain;
+  const failed = [...failedQuestions].reverse().find(p => hasSubject(p, search));
+  if (failed) return { kind, searchQuery: failed, aiQuestion: failed, inheritedFrom: failed };
+  const previous = [...previousQuestions].reverse().find(p => hasSubject(p, search));
+  if (!previous) return { ...plain, kind: 'none' };
+  return { kind, searchQuery: `${previous} ${query}`, aiQuestion: query, inheritedFrom: previous };
+}
+
 // SC541-01 → SC541 (código base Ricoh). HP não tem fallback: família ≠ código.
 export function baseCodeOf(code) {
   const m = /^(SC\d{3})-\d{2}$/.exec(code);
@@ -129,6 +194,7 @@ export function buildSystemPrompt(basePrompt, grounding, chunks) {
 // search = { searchErrorCode, errorCodeExists, hasRelevantContent, computeFoundInManual } (src/search.js),
 // injetado para manter este módulo sem assets. manualChunks = resultado bruto da busca
 // semântica on-device ou keyword (o ChatScreen decide qual).
+// query = o searchQuery de resolveSearchQuery (já com a herança, se houver).
 export function assembleChatContext({ query, searchKeys, basePrompt, manualChunks, search }) {
   const { searchErrorCode, hasRelevantContent, computeFoundInManual } = search;
   // searchErrorCode recebe todas as keys do modelo (cpmd + service + guia); isolamento
