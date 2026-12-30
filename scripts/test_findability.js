@@ -1930,8 +1930,9 @@ console.log('\n[C1 stream] lote inteiro = 1 atualização; flush ≤ 1/100 ms; d
       srcChatJs.includes("Keyboard.addListener('keyboardDidShow', () => {\n      scrollRef.current.request({ force: true });"));
     tst('sem animação durante o stream; onScroll alimenta "perto do fim"',
       srcChatJs.includes('animated: () => !requestRef.current,') && srcChatJs.includes('onScroll={e => scrollRef.current.onScroll(e.nativeEvent)}'));
-    tst('batchedUpdates do react-native injetado no controlador',
-      srcChatJs.includes('unstable_batchedUpdates,\n} from \'react-native\';') && srcChatJs.includes('batchedUpdates: unstable_batchedUpdates,'));
+    tst('batchedUpdates (src/batch.js = o do react-native no APK) injetado no controlador',
+      srcChatJs.includes("import { batchedUpdates } from './batch';") && srcChatJs.includes('        batchedUpdates,\n') &&
+      readFileSync(resolve(ROOT, 'src/batch.js'), 'utf8').includes("import { unstable_batchedUpdates } from 'react-native';\n\nexport const batchedUpdates = unstable_batchedUpdates;"));
     tst('desmontar → detach (resposta continua para o equipamento anterior) e scroll cancelado',
       srcChatJs.includes('requestRef.current?.detach();') && srcChatJs.includes('scrollRef.current.cancel();'));
     tst('controlador sem React Native (testável em Node)', !/from 'react-native'|from "react-native"|require\('react-native'\)/.test(srcRequestJs) && !/react-native/.test(readFileSync(resolve(ROOT, 'src/chatView.js'), 'utf8')));

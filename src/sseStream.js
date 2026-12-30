@@ -1,5 +1,6 @@
 // Leitura do stream SSE do /chat — funções puras, testáveis em Node (scripts/test_findability.js).
 import { INTERRUPTED_NOTE } from './conversationState.js';
+import { timers as defaultTimers } from './timers.js';
 
 // Erros que o servidor já manda com a mensagem pronta em português: o app mostra o message como
 // veio (sem o "Erro: " do friendlyError). O texto cru do provedor fica só no log do servidor.
@@ -109,7 +110,7 @@ export function applyStreamState(msg, s, grounding) {
 // atrasados ao voltar, abortando uma resposta que ainda chegaria. Desliga a contagem.
 // resume(): app voltou — contagem nova de `ms` a partir de agora.
 // stop(): requisição terminou; nada mais dispara.
-export function createInactivityTimer(onTimeout, ms, timers = { setTimeout, clearTimeout }) {
+export function createInactivityTimer(onTimeout, ms, timers = defaultTimers) {
   let id = null;
   let suspended = false;
   let stopped = false;

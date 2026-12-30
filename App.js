@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  SafeAreaView, StatusBar, Animated, Dimensions, ScrollView, AppState, Alert,
+  SafeAreaView, StatusBar, Animated, Dimensions, ScrollView, AppState,
 } from 'react-native';
+import { appAlert } from './src/appAlert';
 import * as SplashScreen from 'expo-splash-screen';
 import { clearSavedPasswordFallback, logout, restoreSession, verifyPassword } from './src/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -175,7 +176,7 @@ export default function App() {
 
   async function offerBiometricAfterLogin(email, password, biometricState) {
     if (!shouldOfferBiometric(email, biometricState.preference, biometricState.available)) return;
-    Alert.alert(
+    appAlert(
       'Ativar desbloqueio por biometria?',
       'Use a biometria ou a credencial do aparelho para desbloquear o TechGuide ao abrir.',
       [
@@ -198,13 +199,13 @@ export default function App() {
               if (stored) {
                 await clearSavedPasswordFallback();
               } else {
-                Alert.alert(
+                appAlert(
                   'Login automático indisponível',
                   'O cadeado foi ativado, mas este aparelho não permitiu proteger o login com biometria forte.'
                 );
               }
             } else {
-              Alert.alert('Biometria não ativada', 'Não foi possível confirmar sua identidade.');
+              appAlert('Biometria não ativada', 'Não foi possível confirmar sua identidade.');
             }
           },
         },
@@ -328,7 +329,7 @@ export default function App() {
     if (stored) {
       await clearSavedPasswordFallback();
     } else {
-      Alert.alert(
+      appAlert(
         'Login automático indisponível',
         'O cadeado foi ativado, mas este aparelho não permitiu proteger o login com biometria forte.'
       );
@@ -452,7 +453,7 @@ export default function App() {
   }
 
   function confirmClearConversation() {
-    Alert.alert(
+    appAlert(
       'Limpar conversa',
       `Apagar todas as mensagens e resultados de ${manual.label}? Esta ação não pode ser desfeita.`,
       [{ text: 'Cancelar', style: 'cancel' }, { text: 'Limpar', style: 'destructive', onPress: handleClearConversation }]
@@ -466,7 +467,7 @@ export default function App() {
   function openCodeFavorite(item) {
     const restored = getCodeFavoriteRestoreMessages(item);
     if (!restored) {
-      Alert.alert('Favorito sem resposta salva', 'Este favorito foi criado antes do salvamento de respostas. Favorite o codigo novamente apos uma nova consulta.');
+      appAlert('Favorito sem resposta salva', 'Este favorito foi criado antes do salvamento de respostas. Favorite o codigo novamente apos uma nova consulta.');
       return;
     }
     setSelectedManualId(item.modelId);
@@ -500,7 +501,7 @@ export default function App() {
         if (stored) {
           await clearSavedPasswordFallback();
         } else {
-          Alert.alert(
+          appAlert(
             'Login automático indisponível',
             'O cadeado continua ativo, mas não foi possível atualizar o cofre biométrico.'
           );
