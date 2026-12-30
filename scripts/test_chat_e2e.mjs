@@ -462,6 +462,45 @@ try {
     }
     t('servidor sem exceção solta em todo o teste', !/UnhandledPromiseRejection|Uncaught|ERR_INVALID_STATE/i.test(serverOut));
   }
+
+  // ── W0: CORS — só o site (padrão https://gptmaycondb.github.io) + o app nativo (sem Origin) ──
+  console.log('\n[CORS] servidor real: site lê, outro site não lê, app (novo e antigo, sem Origin) continua igual');
+  {
+    const SITE = 'https://gptmaycondb.github.io', EVIL = 'https://evil.example';
+    const http1 = (method, path, headers, body) => new Promise((ok, ko) => {
+      const r = http.request({ host: '127.0.0.1', port: PORT, path, method, headers }, res => {
+        let txt = ''; res.setEncoding('utf8'); res.on('data', d => { txt += d; }); res.on('end', () => ok({ status: res.statusCode, h: res.headers, txt }));
+      });
+      r.on('error', ko); r.end(body);
+    });
+    const preflight = origin => http1('OPTIONS', '/chat', { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization,content-type' });
+    const chatBody = () => JSON.stringify({ requestId: 'e2e_request_' + String(++rid).padStart(8, '0'), system: 'PROMPT', messages: [{ role: 'user', content: 'q [e2e:normal]' }], max_tokens: 4096, provider: 'gemini' });
+    const post = (origin, token = 'tok') => http1('POST', '/chat', { ...(origin ? { origin } : {}), 'content-type': 'application/json', accept: 'text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}) }, chatBody());
+    const acao = r => r.h['access-control-allow-origin'];
+
+    t('log de início mostra as origens web permitidas', serverOut.includes(`cors web origins: ${SITE}`), serverOut.slice(0, 400));
+    const p1 = await preflight(SITE);
+    t('preflight do site → 204, ACAO = site, Authorization e Content-Type permitidos, GET/POST, max-age 600, Vary: Origin',
+      p1.status === 204 && acao(p1) === SITE && /Authorization/.test(p1.h['access-control-allow-headers']) && /Content-Type/.test(p1.h['access-control-allow-headers']) &&
+      p1.h['access-control-allow-methods'] === 'GET,POST' && p1.h['access-control-max-age'] === '600' && /Origin/.test(p1.h.vary || ''), JSON.stringify(p1.h));
+    const p2 = await preflight(EVIL);
+    t('preflight de outro site → sem Access-Control-Allow-Origin (o navegador bloqueia)', !acao(p2) && !p2.h['access-control-allow-headers'], JSON.stringify(p2.h));
+    const s1 = await post(SITE);
+    t('POST SSE do site → ACAO = site, text/event-stream, resposta completa (done)',
+      s1.status === 200 && acao(s1) === SITE && /text\/event-stream/.test(s1.h['content-type']) && !!doneOf(s1.txt) && s1.txt.includes('Passo 1 do '), JSON.stringify(s1.h));
+    const s2 = await post(EVIL);
+    t('POST SSE de outro site → sem ACAO (navegador não deixa ler); nunca "*"', !acao(s2) && acao(s1) !== '*', JSON.stringify(s2.h));
+    const s3 = await post(null);
+    t('app nativo (novo ou APK antigo: sem Origin) → resposta completa igual a hoje', s3.status === 200 && !!doneOf(s3.txt) && /text\/event-stream/.test(s3.h['content-type']), s3.txt.slice(-200));
+    const j3 = await http1('POST', '/chat', { 'content-type': 'application/json', authorization: 'Bearer tok' }, chatBody());
+    t('APK antigo sem SSE (JSON puro, sem Origin) → 200 com content', j3.status === 200 && JSON.parse(j3.txt).content?.[0]?.text === 'Passo 1 do GEMINI', j3.txt.slice(0, 200));
+    const a1 = await post(SITE, null);
+    t('erro de login (401) do site também tem ACAO = site (o site consegue mostrar "faça login")', a1.status === 401 && acao(a1) === SITE, JSON.stringify({ status: a1.status, h: a1.h }));
+    for (const path of ['/ping', '/providers']) {
+      const g1 = await http1('GET', path, { origin: SITE }), g2 = await http1('GET', path, { origin: EVIL }), g3 = await http1('GET', path, {});
+      t(`GET ${path}: site → ACAO = site; outro site → sem ACAO; app → 200`, g1.status === 200 && acao(g1) === SITE && !acao(g2) && g3.status === 200, JSON.stringify([acao(g1), acao(g2), g3.status]));
+    }
+  }
 } finally {
   stopServer();
   // Opcional: E2E_SERVER_OUT=<arquivo> guarda o log do servidor de teste (para relatório).

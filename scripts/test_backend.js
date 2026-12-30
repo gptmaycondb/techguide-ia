@@ -1213,5 +1213,39 @@ console.log('\n[Cauda do Gemini] embrulho do fetch só no callGemini e só no ho
     srcServer.includes("if (scope.tap && /Incomplete JSON segment/.test(String(e.message))) {"), true);
 }
 
+// ── CORS (W0): só o site + o app (sem Origin) ──
+// Código REAL do server.js (extraído do arquivo, não copiado).
+console.log('\n[CORS] origens permitidas: site (WEB_ORIGINS) + app nativo (sem Origin)');
+{
+  const fnSrc = name => {
+    const start = srcServer.search(new RegExp(`function\\s+${name}\\b`));
+    if (start === -1) throw new Error(`${name} não achada no server.js`);
+    let depth = 0, i = srcServer.indexOf('{', start);
+    for (; i < srcServer.length; i++) {
+      if (srcServer[i] === '{') depth++;
+      else if (srcServer[i] === '}' && --depth === 0) break;
+    }
+    return srcServer.slice(start, i + 1);
+  };
+  const def = (/const DEFAULT_WEB_ORIGINS = ([^;]+);/.exec(srcServer) || [])[1];
+  const C = new Function(`const DEFAULT_WEB_ORIGINS = ${def};\n${fnSrc('parseWebOrigins')}\n${fnSrc('isAllowedOrigin')}\nreturn { parseWebOrigins, isAllowedOrigin };`)();
+  const SITE = 'https://gptmaycondb.github.io';
+  check('sem WEB_ORIGINS → padrão = o site do GitHub Pages', JSON.stringify(C.parseWebOrigins(undefined)), JSON.stringify([SITE]));
+  check('WEB_ORIGINS com 2 origens, espaços e barra no fim', JSON.stringify(C.parseWebOrigins(' https://a.example/ , https://b.example ')), JSON.stringify(['https://a.example', 'https://b.example']));
+  check('WEB_ORIGINS vazio → nenhuma origem web (só o app)', JSON.stringify(C.parseWebOrigins('')), '[]');
+  const allowed = C.parseWebOrigins(undefined);
+  check('app nativo (sem Origin) → permitido', C.isAllowedOrigin(undefined, allowed), true);
+  check('site → permitido', C.isAllowedOrigin(SITE, allowed), true);
+  check('outro site → negado', C.isAllowedOrigin('https://evil.example', allowed), false);
+  check('subdomínio/variação do site → negado (comparação exata)', C.isAllowedOrigin('https://gptmaycondb.github.io.evil.example', allowed), false);
+  check('http (sem s) do site → negado', C.isAllowedOrigin('http://gptmaycondb.github.io', allowed), false);
+  check('origem "null" (arquivo local/sandbox) → negada', C.isAllowedOrigin('null', allowed), false);
+  check('WEB_ORIGINS vazio: app continua permitido', C.isAllowedOrigin(undefined, []), true);
+  check('server.js não tem mais cors() aberto', /app\.use\(cors\(\)\)/.test(srcServer), false);
+  check('server.js não fixa Access-Control-Allow-Origin "*" em lugar nenhum', /Access-Control-Allow-Origin', '\*'/.test(srcServer), false);
+  check('server.js lê WEB_ORIGINS do ambiente (Render)', srcServer.includes('const WEB_ORIGINS = parseWebOrigins(process.env.WEB_ORIGINS);'), true);
+  check('server.js usa isAllowedOrigin no middleware cors', srcServer.includes('origin: (origin, cb) => cb(null, isAllowedOrigin(origin, WEB_ORIGINS)),'), true);
+}
+
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
 process.exit(fail > 0 ? 1 : 0);
