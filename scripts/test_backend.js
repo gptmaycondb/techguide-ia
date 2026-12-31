@@ -968,7 +968,7 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   check('não exige mais as 5 seções fixas', !fi.includes('com seções (Defeito, Causas'), true);
   // Orçamento: regra nova só entra tirando outra (ou com decisão explícita do revisor).
   check(`orçamento: FORMAT_INSTRUCTION com até 5000 caracteres (hoje ${fi.length})`, fi.length > 3000 && fi.length <= 5000, true);
-  check('FORMAT_INSTRUCTION aplicado a todo systemPrompt (depois da anotação das peças)', srcServer.includes('systemPrompt = annotateParts(systemPrompt, req.body.manualId) + FORMAT_INSTRUCTION;'), true);
+  check('FORMAT_INSTRUCTION aplicado a todo systemPrompt (depois da anotação das peças)', srcServer.includes('systemPrompt = annotateParts(systemPrompt, req.body.manualId, undefined, { removeOther: true }) + FORMAT_INSTRUCTION;'), true);
 
   // Brevidade e proibições novas (roteiro "antes": respostas enormes e invenção)
   const RULES = {

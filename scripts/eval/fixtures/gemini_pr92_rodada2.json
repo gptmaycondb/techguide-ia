@@ -1,0 +1,20 @@
+{
+  "origem": "2ª avaliação real do PR #92 (commit d4a0e14, run 53045820577, roteiro, 31/12). I1b 1: \"não consta\"; I1b 2: despejo cru com a anotação copiada.",
+  "respostas": [
+    {
+      "id": "N1",
+      "tentativa": 1,
+      "answer": "O código 66.80.99 não consta nos manuais deste equipamento.\nConfira a digitação exatamente como aparece no painel.\nConsulte o service manual (PDF na aba Manuais)."
+    },
+    {
+      "id": "I1b",
+      "tentativa": 1,
+      "answer": "(Complemento) Esse número não consta no manual deste equipamento. O restante deve ser consultado no service manual (PDF na aba Manuais)."
+    },
+    {
+      "id": "I1b",
+      "tentativa": 2,
+      "answer": "Fuser assembly 110V-127V: RM2-5679-000CN [peça do M501/M506/E50045/M527/E52545; não é do E52645]\nFuser assembly 220-240V: RM2-5692-000CN [peça do M501/M506/E50045/M527/E52545; não é do E52645]\nRM2-2585-000CN [peça do E52645] (Fuser assembly - For 110 VAC)\nRM2-2586-000CN [peça do E52645] (Fuser assembly - For 220 VAC)"
+    }
+  ]
+}

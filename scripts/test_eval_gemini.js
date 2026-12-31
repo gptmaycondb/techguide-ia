@@ -297,6 +297,26 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
       ['a RM2-5679 [peça do M501/M506; não é do E52645] b', 'a (vale para o MP 3555)', 'a [não é deste equipamento].', 'a (Controlador travado)'].map(C.stripAnnotation),
       ['a RM2-5679 b', 'a', 'a.', 'a (Controlador travado)']); }
 
+  // PR #92 rodada 3: decisões 1 e 4
+  { const r2 = JSON.parse(read('scripts/eval/fixtures/gemini_pr92_rodada2.json')).respostas;
+    const cI = list.find(c => c.id === 'I1b'), bI = buildCase(ctx, cI, 'tech');
+    const dump = r2.find(r => r.id === 'I1b' && r.tentativa === 2).answer;
+    const evI = ans => details(C.evaluateAnswer({ answer: ans, sentText: bI.system, query: cI.q, expect: cI.expect }));
+    check('decisão 1: anotação copiada "não é do E52645" vale como aviso no checkForbiddenParts',
+      details(C.checkForbiddenParts(dump, cI.expect.forbiddenParts, cI.expect.ownParts)), []);
+    check('decisão 1: nome do trecho entre parênteses logo depois do número não é tradução ("RM2-2585-000CN (Fuser assembly - For 110 VAC)")',
+      details(C.checkPortuguese('x\nRM2-2585-000CN [peça do E52645] (Fuser assembly - For 110 VAC)', bI.system)), []);
+    check('decisão 1 (trava): o mesmo parêntese, se não estiver nos trechos, continua reprovando',
+      details(C.checkPortuguese('x\nRM2-2585-000CN (Fuser unit for the printer)', bI.system)), ['inglês (tradução)']);
+    check('decisão 4: o despejo cru real (I1b 2 da rodada 2) reprova só por falta de frase em português', evI(dump), ['nenhuma frase em português (só números e nomes do manual)']);
+    check('decisão 4: o mesmo despejo com 1 frase dizendo qual pedir → passa',
+      evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump), []);
+    check('decisão 4: N1 curto real ("…não consta nos manuais deste equipamento.") passa na regra', details(C.checkHasPortuguese(r2.find(r => r.id === 'N1').answer)), []);
+    check('decisão 4: resposta curta só com a peça do equipamento (I1 do #90) não precisa de frase',
+      C.citesOtherModel('Fuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN', bI.system, cI.expect.forbiddenParts), false);
+    check('decisão 4: nota do servidor copiada ("[part number do …; não é do E52645]") conta como citar outro modelo',
+      C.citesOtherModel('Fuser assembly 110V: [part number do M501/M506; não é do E52645]', bI.system), true); }
+
   // Ajuste (a): parêntese no fim da linha que só traz o modelo não é tradução
   { const r2s1 = JSON.parse(read('scripts/eval/fixtures/gemini_pr91_s1_rodada2.json')).respostas;
     check('fixture real (PR #91 rodada 2, S1 1 e 2): "… (para MP 3555 SP/4055 SP)" no fim → passa em tudo',

@@ -31,7 +31,10 @@ function partEquipment(system, manualId, models = DEFAULT) {
   return Object.values(E).find(e => e.match.some(m => head.includes(m))) || null;
 }
 
-function annotateParts(system, manualId, models = DEFAULT) {
+// removeOther (servidor): o número que o mapa diz ser só de outro modelo sai do texto e fica só a nota
+// "[part number do M501/…; não é do E52645]" (decisão 2a do PR #92: a IA não tem número errado para dar).
+// Sem removeOther (app/offline, PR B): o número fica, com a anotação.
+function annotateParts(system, manualId, models = DEFAULT, { removeOther = false } = {}) {
   const text = String(system == null ? '' : system);
   const eq = partEquipment(text, manualId, models);
   const start = text.indexOf(START);
@@ -45,7 +48,8 @@ function annotateParts(system, manualId, models = DEFAULT) {
     const k = pnBase(pn);
     if (own.has(k)) return `${pn} [peça do ${eq.label}]`;
     const o = eq.other[k];
-    return o ? `${pn} [peça do ${o.join('/')}; não é do ${eq.label}]` : pn;
+    if (!o) return pn;
+    return removeOther ? `[part number do ${o.join('/')}; não é do ${eq.label}]` : `${pn} [peça do ${o.join('/')}; não é do ${eq.label}]`;
   });
   return text.slice(0, start) + block + text.slice(end);
 }

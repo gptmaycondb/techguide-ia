@@ -96,6 +96,22 @@ function check(name, got, expected) {
   }
   check('manualId "__proto__" num prompt de equipamento fora do mapa → texto igual',
     A.annotateParts(sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555'), '__proto__'), sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555'));
+  // Decisão 2a (servidor): número só de outro modelo sai, fica a nota; "deste" anotado; sem modelo igual
+  const rm = A.annotateParts(sys, null, undefined, { removeOther: true });
+  check('removeOther: número de outro modelo sai dos trechos e fica só a nota', [rm.includes('Fuser assembly 110V-127V: [part number do M501/M506/E50045/M527/E52545; não é do E52645]'), /RM2-5679-000CN \[|RM2-5692-000CN \[/.test(rm)], [true, false]);
+  check('removeOther: "deste" continua anotado; sem modelo fica como está', [rm.includes('RM2-2585-000CN [peça do E52645]'), rm.includes('5851-9999\n')], [true, true]);
+  check('removeOther: fora dos trechos nada muda (o número antes e depois do bloco fica)', [rm.startsWith(`${head} RM2-5679-000CN\n`), rm.endsWith('acima. RM2-5692-000CN')], [true, true]);
+  check('removeOther: idempotente', A.annotateParts(rm, null, undefined, { removeOther: true }), rm);
+  check('removeOther: equipamento fora do mapa → texto igual', A.annotateParts(sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555'), null, undefined, { removeOther: true }), sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555'));
+  check('sem removeOther (app/offline, PR B): o número fica, com a anotação', an.includes('RM2-5679-000CN [peça do'), true);
+  { const AS = await import(pathToFileURL(path.join(ROOT, 'scripts/eval/assemble.mjs')).href);
+    const ctx = await AS.loadEvalContext({ root: ROOT });
+    const cs = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/hallucination_cases.json'), 'utf8')).cases;
+    for (const id of ['I1', 'I1b']) {
+      const p = AS.buildCase(ctx, cs.find(c => c.id === id), 'tech').systemPrompt, r = A.annotateParts(p, null, undefined, { removeOther: true });
+      check(`${id} montado: nenhum RM2-5679/RM2-5692 no texto enviado; RM2-2585/RM2-2586 anotados (${p.length} → ${r.length} caracteres)`,
+        [/RM2-5679|RM2-5692/.test(r), /RM2-2585-000CN \[peça do E52645\]/.test(r), /RM2-2586-000CN \[peça do E52645\]/.test(r), /RM2-5679/.test(p)], [false, true, true, true]);
+    } }
   check('sem bloco de trechos → texto igual', A.annotateParts(head + ' RM2-5679-000CN'), head + ' RM2-5679-000CN');
 
   // P2: o anotador acha começo e fim no prompt montado pelo app de verdade (src/chatPrompt.js), nos 2 perfis
@@ -168,7 +184,7 @@ function check(name, got, expected) {
   }
   const full = await runIn(copied);
   check('subiu só com os arquivos que o sync copia, e mandou 1 pedido ao dublê', [full.up, full.sent], [true, 1]);
-  check('o texto enviado à IA leva a anotação (de outro e deste)', [full.text.includes('[peça do M501/M506/E50045/M527/E52545; não é do E52645]'), full.text.includes('[peça do E52645]')], [true, true]);
+  check('o texto enviado à IA leva a nota de outro modelo SEM o número e a anotação do deste', [full.text.includes('[part number do M501/M506/E50045/M527/E52545; não é do E52645]'), full.text.includes('RM2-2585-000CN [peça do E52645]'), full.text.includes('RM2-5679-000CN [')], [true, true, false]);
   check('nenhuma tentativa de sair para a rede', full.escapes, 0);
   const noMap = await runIn(copied.filter(f => f !== 'part_models.json'));
   check('sem o part_models.json: sobe, responde e manda o texto sem anotação', [noMap.up, noMap.sent, noMap.text.includes('[peça do E52645]') || noMap.text.includes('não é do E52645]')], [true, 1, false]);

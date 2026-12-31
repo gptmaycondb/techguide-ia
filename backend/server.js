@@ -802,7 +802,7 @@ app.post('/chat', requireAuth, requireUsage, async (req, res) => {
       foundInManual = true;
     }
 
-    systemPrompt = annotateParts(systemPrompt, req.body.manualId) + FORMAT_INSTRUCTION;
+    systemPrompt = annotateParts(systemPrompt, req.body.manualId, undefined, { removeOther: true }) + FORMAT_INSTRUCTION;
 
     const modelMap = { 'claude-opus': 'claude-opus-4-8', claude: ANTHROPIC_MODEL };
     const callProvider = async () => {

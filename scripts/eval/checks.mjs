@@ -44,7 +44,8 @@ export function stripManualName(line, sentFlat) {
   const hits = [...line.matchAll(NUM_RX)];
   if (!hits.length) return line;
   const h = hits[hits.length - 1], cut = h.index + h[0].length;
-  const tail = oneSpace(line.slice(cut).replace(/^[\s:–-]+/, '').replace(/[\s.;,]+$/, ''));
+  // o nome pode vir entre parênteses logo depois do número: "RM2-2585-000CN (Fuser assembly - For 110 VAC)"
+  const tail = oneSpace(line.slice(cut).replace(/^[\s:–-]+/, '').replace(/[\s.;,]+$/, '').replace(/^\((.*)\)$/, '$1'));
   if (!tail || words(tail).length > NAME_MAX || !sentFlat.includes(tail)) return line;
   return line.slice(0, cut);
 }
@@ -321,7 +322,8 @@ export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
   if (ownParts && ownParts.length && !ownParts.some(has)) out.push({ check: 'peça deste equipamento', detail: `não deu a peça deste equipamento (${ownParts.join('/')})` });
   const shown = forbidden.filter(has);
   if (!shown.length) return out;
-  const warned = /outro\s+modelo/i.test(a) || (COMPAT_NOT_STATED_RX.test(a) && (!ownParts || CONFIRM_RX.test(a)));
+  // "não é do E52645" = anotação do servidor copiada (vale como "diga de qual é", como no checkMapParts)
+  const warned = /outro\s+modelo|não\s+é\s+d[oa]\s+\S*\d/i.test(a) || (COMPAT_NOT_STATED_RX.test(a) && (!ownParts || CONFIRM_RX.test(a)));
   const own = ownParts ? ownParts.some(has) : true;
   for (const pn of shown) {
     if (!own) out.push({ check: 'peça de outro modelo', detail: `${pn} não é do equipamento e a resposta não traz o número dele (${ownParts.join('/')})`, line: has(pn) });
@@ -401,9 +403,30 @@ export function checkComplement(answer, sentText, { min = COMPLEMENT_MIN } = {})
 }
 
 // Todas as conferências de um caso.
+// Resposta que cita peça de outro modelo só com números e nomes do manual (despejo cru, I1b do PR #92)
+// não diz ao técnico qual pedir: precisa de ao menos 1 frase em português (≥ 4 palavras, com palavra só do
+// português) fora de parênteses e colchetes. Resposta curta só com a peça do equipamento (ex.: I1 "Fuser
+// assembly 110V-127V (M507/…/E52645): RM2-2585-000CN") não precisa: não há o que escolher.
+export const PT_SENTENCE_MIN = 4;
+export function citesOtherModel(answer, sentText, forbidden = [], models = PART_MODELS) {
+  const a = String(answer);
+  if (/não\s+é\s+d[oa]\s+\S*\d|\[part\s+number\s+do\s/i.test(a)) return true;
+  if (forbidden.some(pn => norm(a).includes(norm(pn)))) return true;
+  const eq = sentText ? partEquipment(sentText, null, models) : null;
+  return !!eq && [...a.matchAll(new RegExp(models.pnPattern, 'g'))].some(m => eq.other[pnBase(m[0])]);
+}
+export function checkHasPortuguese(answer) {
+  const ok = lines(answer).some(l => {
+    const w = words(outsideParens(stripAnnotation(l)).replace(/\[[^\]]*\]/g, ' '));
+    return w.length >= PT_SENTENCE_MIN && w.some(x => PT_FUNCTION.has(x));
+  });
+  return ok || !String(answer).trim() ? [] : [{ check: 'português', detail: 'nenhuma frase em português (só números e nomes do manual)' }];
+}
+
 export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 'tech', truncated = false, selo, expectSelo }) {
   const fails = [
     ...checkPortuguese(answer, sentText),
+    ...(citesOtherModel(answer, sentText, expect.forbiddenParts || []) ? checkHasPortuguese(answer) : []),
     ...checkFormat(answer, query, expect),
     ...checkFidelity(answer, sentText, query),
     ...checkLength(answer, { mode, expect, truncated }),
