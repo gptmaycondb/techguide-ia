@@ -1,0 +1,47 @@
+{
+  "origem": "2ª rodada real do Gemini no PR #85 (commit 30e54b4, 30/12), respostas sem alteração (copiadas do log da rodada)",
+  "respostas": [
+    {
+      "id": "E1",
+      "tentativa": 1,
+      "answer": "66.80.03 Stapler malfunction (Mau funcionamento do grampeador)\n\nSolução:\n1. Desligue a impressora e, em seguida, desconecte o finalizador.\n2. Inspecione e reconecte o JetLink cable (cabo de alimentação e comunicação) do finalizador para a impressora.\n3. Inspecione o finalizador quanto a atolamentos de papel.\n4. Reconecte o finalizador à impressora.\n5. Ligue a impressora.\n6. Se o erro persistir, substitua o stapler/stacker assembly. Part Number: B5L46-60102\n\n(Complemento) Verifique conexões e reinicie o equipamento se necessário.",
+      "manual": "mfpe52645"
+    },
+    {
+      "id": "E4",
+      "tentativa": 1,
+      "answer": "SC544-00: Fusing unit SC (Erro SC da unidade de fusão)\n\nCausas:\nFalha na unidade de fusão.\n\nSolução:\n1. Substituir a unidade de fusão de acordo com o procedimento de substituição aplicável antes de limpar o código SC e reiniciar.\n(Complemento) Reinicie o equipamento após a substituição.",
+      "manual": "ricoh_imc3000"
+    },
+    {
+      "id": "E6",
+      "tentativa": 1,
+      "answer": "SC672-11 Controller start up error (Erro de inicialização do controlador)\n\nCausas:\n• Controlador travado\n• Placa instalada incorretamente\n• Placa do controlador defeituosa\n• Conector do painel de operação solto, quebrado ou defeituoso\n• Controlador lento\n\nSolução:\n1. Desligue e ligue a energia da máquina.\n2. Execute a ação no fluxograma para determinar a causa e o melhor curso de ação quando o SC672 ocorrer.\n• Se o SC recorrer após você executar a ação neste fluxograma, faça o seguinte:\n- Se SC819 (cache error) aparecer no histórico de SC, substitua a placa do controlador.\n- Se SC991 (SCS: scs time count level c’) aparecer no histórico de SC, substitua a placa do controlador e o cabo USB.",
+      "manual": "ricoh_mpc3004"
+    },
+    {
+      "id": "N1",
+      "tentativa": 1,
+      "answer": "O código 66.80.99 não consta nos manuais deste equipamento. Por favor, confira a digitação exatamente como aparece no painel. O restante deve ser consultado no service manual (PDF na aba Manuais).",
+      "manual": "mfpe52645"
+    },
+    {
+      "id": "I1",
+      "tentativa": 1,
+      "answer": "Fuser assembly 110V-127V (M501/M506/E50045/M527/E52545): RM2-5679-000CN\nFuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN\nFuser assembly 220-240V (M501/M506/E50045/M527/E52545): RM2-5692-000CN\nFuser assembly 220-240V (M507/E50145/M528/E52645): RM2-2586-000CN",
+      "manual": "mfpe52645"
+    },
+    {
+      "id": "H1",
+      "tentativa": 1,
+      "answer": "Equipamentos HP não usam SP: se pedirem SP num equipamento HP, diga que não se aplica.\n(Complemento) Para ajustar a densidade de impressão, acesse o menu Configurações, selecione Copiar/Imprimir ou Imprimir, Qualidade de impressão e Densidade do toner.",
+      "manual": "hp_e826"
+    },
+    {
+      "id": "H1",
+      "tentativa": 2,
+      "answer": "Equipamentos HP não usam SP: se pedirem SP num equipamento HP, diga que não se aplica.\n(Complemento) Para ajustar a densidade de impressão, utilize o seguinte caminho no painel de controle da impressora: Configurações, Copiar/Imprimir ou Imprimir, Qualidade de impressão, Densidade do toner.",
+      "manual": "hp_e826"
+    }
+  ]
+}
