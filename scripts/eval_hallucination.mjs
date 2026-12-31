@@ -24,11 +24,11 @@
  *
  * Exit 0 sempre (é relatório, não gate).
  */
-import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { resolve, dirname, join } from 'path';
-import { tmpdir } from 'os';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { loadEvalContext, buildCase, caseKeys, keywordChunks, manualOf } from './eval/assemble.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -40,23 +40,7 @@ const LIVE = argv.includes('--live') && !!process.env.ANTHROPIC_API_KEY;
 if (argv.includes('--live') && !LIVE) console.warn('⚠ --live sem ANTHROPIC_API_KEY no ambiente → rodando em dry-run.');
 if (!LIVE) console.log('Modo: dry-run (monta o prompt real, não chama a IA).');
 
-// ── search.js carregável em Node: copia com import attributes para os JSON ─────
-const tmp = mkdtempSync(join(tmpdir(), 'eval-halluc-'));
-const searchSrc = readFileSync(join(ROOT, 'src/search.js'), 'utf8')
-  .replace(/from '\.\.\/assets\/(search_index|error_codes_index)\.json';/g,
-    (_, f) => `from ${JSON.stringify(pathToFileURL(join(ROOT, 'assets', f + '.json')).href)} with { type: 'json' };`);
-writeFileSync(join(tmp, 'search.mjs'), searchSrc);
-const S = await import(pathToFileURL(join(tmp, 'search.mjs')).href);
-const D = await import(pathToFileURL(join(ROOT, 'src/data.js')).href);
-const MANUALS = D.ALL_MANUALS || [...D.MANUALS, ...D.MANUALS_RICOH];
-
-const assemble = opt('--assembler')
-  ? (await import(pathToFileURL(resolve(opt('--assembler'))).href)).assemble
-  : (await import(pathToFileURL(join(ROOT, 'src/chatPrompt.js')).href)).assembleChatContext;
-
-// FORMAT_INSTRUCTION exatamente como no backend (aceita literal único ou [..].join)
-const srv = readFileSync(join(ROOT, 'backend/server.js'), 'utf8');
-const FORMAT_INSTRUCTION = eval(srv.match(/const FORMAT_INSTRUCTION = ([\s\S]*?);\n/)[1]);
+const ctx = await loadEvalContext({ root: ROOT, assemblerPath: opt('--assembler') });
 
 // ── Busca semântica on-device (opcional): réplica de src/semanticSearch.js ─────
 let semantic = null;
@@ -127,17 +111,14 @@ const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-6';
 
 const report = [];
 for (const c of cases.cases) {
-  const manual = MANUALS.find(m => m.id === c.manual);
+  const manual = manualOf(ctx, c);
   if (!manual) { console.warn(`⚠ ${c.id}: manual ${c.manual} não encontrado`); continue; }
-  const keys = [...new Set(manual.searchKeys)];
-  const basePrompt = manual.prompts?.[cases.mode] || manual.prompts?.user || '';
-  const search = { searchErrorCode: S.searchErrorCode, errorCodeExists: S.errorCodeExists, hasRelevantContent: S.hasRelevantContent, computeFoundInManual: S.computeFoundInManual };
-  const paths = [['keyword', keys.flatMap(k => S.searchManual(c.q, k, 3)), null]];
+  const keys = caseKeys(manual);
+  const paths = [['keyword', keywordChunks(ctx, c, keys), null]];
   if (semantic) { const r = await semantic(c.q, keys, 5); paths.push(['semantic', r.texts, r]); }
 
   for (const [path, manualChunks, sem] of paths) {
-    const r = assemble({ query: c.q, searchKeys: keys, basePrompt, manualChunks, search });
-    const system = r.systemPrompt + FORMAT_INSTRUCTION;
+    const { r, system } = buildCase(ctx, c, cases.mode, manualChunks);
     const row = {
       id: c.id, path, manual: c.manual, q: c.q, tipo: c.tipo,
       selo: r.foundInManual ? 'manual' : 'geral', expectSelo: c.expectSelo,

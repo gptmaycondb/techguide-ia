@@ -1,0 +1,10 @@
+SC672-11 Controller start up error (Erro de inicialização do controlador)
+Após a máquina ser ligada, a comunicação entre o controlador e o painel de operação não foi estabelecida, ou a comunicação com o controlador foi interrompida após uma inicialização normal.
+Causas:
+• Controlador travado
+• Placa instalada incorretamente
+Solução:
+1. Desligue e ligue a energia da máquina.
+2. Execute a ação no fluxograma para determinar a causa e o melhor curso de ação quando o SC672 ocorrer.
+- Se SC819 (cache error) aparecer no histórico de SC, substitua a controller board.
+- Se SC991 (SCS: scs time count level c') aparecer no histórico de SC, substitua a controller board e o USB cable.

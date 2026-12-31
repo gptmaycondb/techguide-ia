@@ -285,6 +285,16 @@ Sem `url`, o card aparece como "⏳ Em breve".
 
 ---
 
+## Avaliação com o Gemini real e bloqueio de rede
+
+> Regras completas em `AGENTS.md` → itens 11 e 12. Resumo: `eval-gemini.yml` avalia as respostas
+> reais do Gemini (roteiro de 6 perguntas; 19 pelo botão) e comenta no PR, sem bloquear o merge.
+> Só roda quando muda o que vai para a IA. A chave fica só no environment `gemini-eval`. Todo teste
+> que roda o `server.js` real carrega antes o `scripts/e2e/netblock.cjs`; só a avaliação libera
+> `generativelanguage.googleapis.com`.
+
+---
+
 ## Decisões arquiteturais
 
 ### ChatScreen usa ScrollView (não FlatList)
@@ -501,6 +511,7 @@ git commit -m "feat: embeddings semanticos"
 | `ANTHROPIC_API_KEY` | — | Obrigatória para Claude funcionar |
 | `OPENAI_API_KEY` | — | Opcional (provedor OpenAI) |
 | `GEMINI_API_KEY` | — | Opcional (provedor Gemini) |
+| `GEMINI_LIST_MODELS` | `1` | `0` = pula o ListModels do início (a avaliação automática usa; produção não precisa definir). A chave vai no cabeçalho `x-goog-api-key`, nunca na URL |
 
 **Todos os providers são instanciados lazy** (dentro de `callXxx()`), não no topo do
 arquivo — evita crash no start quando `OPENAI_API_KEY`/`GEMINI_API_KEY` não estão

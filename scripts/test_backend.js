@@ -1247,5 +1247,40 @@ console.log('\n[CORS] origens permitidas: site (WEB_ORIGINS) + app nativo (sem O
   check('server.js usa isAllowedOrigin no middleware cors', srcServer.includes('origin: (origin, cb) => cb(null, isAllowedOrigin(origin, WEB_ORIGINS)),'), true);
 }
 
+// ── ListModels do início: chave no cabeçalho, nunca na URL; GEMINI_LIST_MODELS=0 pula ──
+// Código REAL do server.js (extraído do arquivo, não copiado).
+console.log('\n[ListModels] chave do Gemini no cabeçalho x-goog-api-key, nunca na URL');
+{
+  const fnSrc = name => {
+    const start = srcServer.search(new RegExp(`function\\s+${name}\\b`));
+    if (start === -1) throw new Error(`${name} não achada no server.js`);
+    let depth = 0, i = srcServer.indexOf('{', start);
+    for (; i < srcServer.length; i++) {
+      if (srcServer[i] === '{') depth++;
+      else if (srcServer[i] === '}' && --depth === 0) break;
+    }
+    return srcServer.slice(start, i + 1);
+  };
+  const host = (/const GEMINI_HOST = ([^;]+);/.exec(srcServer) || [])[1];
+  const L = new Function(`const GEMINI_HOST = ${host};\n${fnSrc('shouldListGeminiModels')}\nasync ${fnSrc('listGeminiModels')}\nreturn { shouldListGeminiModels, listGeminiModels };`)();
+  const KEY = 'FAKE-gemini-chave-de-teste-123';
+  const calls = [];
+  const fakeFetch = async (url, init) => { calls.push({ url: String(url), headers: init?.headers || {} }); return { ok: true, json: async () => ({ models: [{ name: 'models/gemini-2.5-flash' }, { name: 'models/x' }] }) }; };
+  const r = await L.listGeminiModels(KEY, fakeFetch);
+  check('ListModels: 1 chamada', calls.length, 1);
+  check('ListModels: URL sem a chave e sem "key="', !calls[0].url.includes(KEY) && !/[?&]key=/.test(calls[0].url), true);
+  check('ListModels: URL = host do Gemini /v1beta/models', calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/models');
+  check('ListModels: chave no cabeçalho x-goog-api-key', calls[0].headers['x-goog-api-key'], KEY);
+  check('ListModels: devolve os nomes sem "models/"', JSON.stringify(r), JSON.stringify({ ok: true, names: ['gemini-2.5-flash', 'x'] }));
+  const r404 = await L.listGeminiModels(KEY, async () => ({ ok: false, status: 403 }));
+  check('ListModels: HTTP de erro → { ok:false, status }', JSON.stringify(r404), JSON.stringify({ ok: false, status: 403 }));
+  check('GEMINI_LIST_MODELS ausente → lista (produção igual)', L.shouldListGeminiModels({}), true);
+  check('GEMINI_LIST_MODELS=1 → lista', L.shouldListGeminiModels({ GEMINI_LIST_MODELS: '1' }), true);
+  check('GEMINI_LIST_MODELS=0 → pula (avaliação)', L.shouldListGeminiModels({ GEMINI_LIST_MODELS: '0' }), false);
+  check('server.js: nenhuma URL do Google com ?key= / &key=', /googleapis\.com[^`'"\n]*[?&]key=/.test(srcServer), false);
+  check('server.js: o início usa shouldListGeminiModels(process.env) + listGeminiModels(GEMINI_API_KEY)',
+    srcServer.includes('if (shouldListGeminiModels(process.env)) {') && srcServer.includes('await listGeminiModels(process.env.GEMINI_API_KEY);'), true);
+}
+
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
 process.exit(fail > 0 ? 1 : 0);
