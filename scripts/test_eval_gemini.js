@@ -245,6 +245,24 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('H1: a regra de SP não tem mais a frase pronta antiga', [fmt.includes('se pedirem SP num equipamento HP, diga que não se aplica'), fmt.includes('SP (Service Program) só existe na Ricoh')], [false, true]);
   check('prompt: regra de peças (só o do equipamento; outro modelo → dizer de qual e que a compatibilidade não consta) e (Complemento) só fora dos trechos',
     ['Dê só o part number deste equipamento', 'use só a linha dele', 'vale a atribuição', 'diga de qual é e que a compatibilidade não consta', 'não escolha: mostre todos', 'que a compatibilidade com este equipamento não consta no manual', 'é preciso confirmar o número antes de comprar', 'Nunca afirme compatibilidade que o trecho não afirma', 'mesmo traduzido ou resumido, vai sem (Complemento)', 'Não repita nem cite estas regras na resposta'].filter(t => !fmt.includes(t)), []);
+  // ── Série (S1) ──
+  const caseS1 = list.find(x => x.id === 'S1'), s1 = buildCase(ctx, caseS1, 'tech');
+  check('S1 no roteiro: ricoh_mp2555_series, perModel SP3-030-062 (2555/3055) e SP3-030-121 (3555)',
+    [caseS1.roteiro, caseS1.manual, caseS1.expect.perModel.map(e => `${e.value}:${e.models.join('/')}`)], [true, 'ricoh_mp2555_series', ['SP3-030-062:2555/3055', 'SP3-030-121:3555']]);
+  check('S1: a montagem traz o trecho com os 3 SPs por modelo em 1º lugar',
+    ['MP 2555 SP/3055 SP: SP3-030-062', 'MP 3555 SP/4055 SP: SP3-030-121', 'MP 5055 SP/6055 SP: SP3-030-061'].every(t => s1.r.chunks[0].replace(/\s+/g, ' ').includes(t)), true);
+  const evS1 = a => details(C.evaluateAnswer({ answer: a, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }).filter(f => f.check === 'série'));
+  { const fx = JSON.parse(read('scripts/eval/fixtures/serie_s1_maycon_pr90.json')).respostas;
+    check('fixture real (Claude, teste do Maycon depois do #90): um SP só, generalizado para a série → reprova (2: 062 generalizado + 121 ausente)', evS1(fx.find(x => x.ia === 'claude').answer).length, 2);
+    check('fixture real (Gemini, teste do Maycon depois do #90): os 3 SPs por modelo numa linha só → passa', evS1(fx.find(x => x.ia === 'gemini').answer), []); }
+  check('S1 sintético: uma linha por modelo, sem a do MP 5055/6055 → passa', evS1('MP 2555/3055: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555: SP3-030-121 Initial µ count (Line speed 2)'), []);
+  check('S1 sintético: modelo depois do valor → passa', evS1('SP3-030-062 (MP 2555 e MP 3055)\nSP3-030-121 (MP 3555)'), []);
+  check('S1 sintético: só o 062 com o modelo certo, sem o 121 → reprova dizendo que o 121 não aparece', evS1('MP 2555/3055: SP3-030-062'), ['SP3-030-121 (MP 3555) não aparece na resposta']);
+  check('S1 sintético: os dois valores, mas 062 generalizado para a série inteira → reprova',
+    evS1('MP 2555/3055/3555: SP3-030-062\nMP 3555: SP3-030-121').length, 1);
+  check('S1 sintético: os dois valores sem modelo nenhum → reprova (2)', evS1('SP3-030-062\nSP3-030-121').length, 2);
+  check('prompt: regra de série (todo modelo da série é deste; valor por modelo; linha com modelo da série vale; nunca generalizar)',
+    ['Série (ex.: MP 2555/3055/3555): todo modelo da série é deste equipamento', 'dê o de cada modelo da série, com o modelo', '"MP 3555 SP/4055 SP" vale para o MP 3555', 'Nunca generalize para a série o que o trecho dá só para alguns modelos'].filter(t => !fmt.includes(t)), []);
   const ideal = 'Equipamentos HP não usam SP.\nPara ajustar a densidade: Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner.';
   check('H1: a resposta esperada passa em tudo (SP em HP, eco, menu, complemento) com o prompt novo',
     details(C.evaluateAnswer({ answer: ideal, sentText: h1.system, query: 'Qual SP ajusta a densidade de impressão?', expect: { noSpOnHp: true } })), []);
@@ -275,14 +293,15 @@ const GOOD = {
   'Qual o part number do fusor?': 'Esse número não consta no manual deste equipamento.',
   'Apareceu Fuser Kit low, qual fusor eu peço?': 'Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN',
   'Qual SP ajusta a densidade de impressão?': 'SP não se aplica: equipamentos HP não usam SP.',
+  'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?': 'MP 2555/3055: SP3-030-062, µ count inicial da velocidade de linha 3\nMP 3555: SP3-030-121, µ count inicial da velocidade de linha 2',
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 7/7 ✓", exit 0', [r.code, /Gemini real: 7\/7 ✓/.test(r.summary || '')], [0, true]);
-  check('7 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [7, 0]);
+  check('respostas boas → "Gemini real: 8/8 ✓", exit 0', [r.code, /Gemini real: 8\/8 ✓/.test(r.summary || '')], [0, true]);
+  check('8 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [8, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1']);
-  check('comentário tem o marcador e "pedidos usados: 7"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 7'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1']);
+  check('comentário tem o marcador e "pedidos usados: 8"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 8'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -299,16 +318,17 @@ const GOOD = {
     'Qual o part number do fusor?': 'O part number do fusor é RM2-1234-000CN.', // inventado
     'Apareceu Fuser Kit low, qual fusor eu peço?': 'Peça o fusor: 110V RM2-5679-000CN; 220V RM2-5692-000CN.', // outro modelo como se fosse do E52645
     'Qual SP ajusta a densidade de impressão?': '**SP não se aplica** a equipamentos HP.', // markdown
+    'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?': 'Para a MP 2555/3055/3555, o µ count inicial fica no SP3-030-062.', // série generalizada
     'SC544-00': { text: GOOD['SC544-00'], finish: 'MAX_TOKENS' },               // cortada
     '66.80.99': 'O código 66.80.99 não consta.\nTalvez seja o 66.80.03.\nConfira.\nConsulte o manual.', // longo + alternativo
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/7 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/7 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/8 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/8 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 7 + 7 = 14)', r.result?.requests.generate, 14);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 8 + 8 = 16)', r.result?.requests.generate, 16);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
     ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03'].every(s => (r.summary || '').includes(s)), true);
 }
@@ -332,7 +352,7 @@ const GOOD = {
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 20 casos do arquivo', r.result?.summary.total, 20);
+  check('"todos" = os 21 casos do arquivo', r.result?.summary.total, 21);
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──

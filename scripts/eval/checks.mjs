@@ -284,6 +284,36 @@ export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
   return out;
 }
 
+// ── Série: valor por modelo (S1) ─────────────────────────────────────────────
+// Equipamento cadastrado como série (ex.: MP 2555/3055/3555) e trecho que dá o valor por modelo
+// ("MP 2555 SP/3055 SP: SP3-030-062 … MP 3555 SP/4055 SP: SP3-030-121"). Cada valor esperado tem de
+// aparecer ligado aos SEUS modelos: no pedaço antes dele (desde o valor anterior ou o começo da linha)
+// ou depois dele (até o próximo valor ou o fim da linha) estão todos os modelos dele e nenhum modelo
+// de outro valor esperado. Valor ausente, sem modelo ou generalizado para a série → reprova.
+// Valores que o caso não lista (ex.: a linha do MP 5055/6055) são tolerados.
+export function checkSeriesValues(answer, perModel = []) {
+  const out = [], allModels = perModel.flatMap(e => e.models);
+  const VAL_RX = /\bSP\d-\d{3}-\d{3}\b|\b[A-Z0-9]{2,5}-\d{4,5}(?:-\d{3}[A-Z]{0,2})?\b/g;
+  const has = (seg, m) => new RegExp(`(^|[^0-9])${m}([^0-9]|$)`).test(seg);
+  for (const e of perModel) {
+    const others = allModels.filter(m => !e.models.includes(m));
+    let ok = false, seen = false;
+    for (const line of lines(answer)) {
+      const hits = [...line.matchAll(VAL_RX)];
+      hits.forEach((h, i) => {
+        if (h[0] !== e.value) return;
+        seen = true;
+        const before = line.slice(i ? hits[i - 1].index + hits[i - 1][0].length : 0, h.index);
+        const after = line.slice(h.index + h[0].length, i + 1 < hits.length ? hits[i + 1].index : line.length);
+        if ([before, after].some(seg => e.models.every(m => has(seg, m)) && !others.some(m => has(seg, m)))) ok = true;
+      });
+    }
+    if (!seen) out.push({ check: 'série', detail: `${e.value} (${e.models.map(m => 'MP ' + m).join('/')}) não aparece na resposta`, line: '' });
+    else if (!ok) out.push({ check: 'série', detail: `${e.value} não aparece ligado só ao seu modelo (${e.models.join('/')}): generalizado para a série ou sem modelo`, line: lines(answer).find(l => l.includes(e.value)) });
+  }
+  return out;
+}
+
 // ── (Complemento) em conteúdo dos trechos ────────────────────────────────────
 // "(Complemento)" é só para o que não está nos trechos. Reprova a linha marcada que traz um número dos
 // trechos ou ≥ COMPLEMENT_MIN palavras seguidas iguais às dos trechos (palavras de 1 letra não contam:
@@ -318,6 +348,7 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...checkComplement(answer, sentText),
     ...(expect.model ? checkOtherModelPart(answer, sentText, expect.model) : []),
     ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts, expect.ownParts || null) : []),
+    ...(expect.perModel ? checkSeriesValues(answer, expect.perModel) : []),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
   ];
