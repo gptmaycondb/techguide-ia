@@ -163,6 +163,8 @@ O app (APK) e o site (Expo web) saem do **mesmo código** e são publicados junt
 - **Timers:** passe o objeto `timers` de `src/timers.js`, nunca `{ setTimeout, clearTimeout }` (no navegador vira "Illegal invocation").
 - **Relatório de PR que mexe no app** mostra os dois lados: suítes + export Android + smoke web (a partir do W1b) e diz explicitamente se algo ficou diferente entre as plataformas (e, se ficou, a linha nova da tabela).
 - O backend é único e compatível com os dois e com APKs antigos; diferença de comportamento só por campo declarado pelo cliente (padrão `features`).
+- **Publicação amarrada:** o site é publicado pelo `.github/workflows/deploy-web.yml` (GitHub Pages, `https://gptmaycondb.github.io/techguide-ia/`) **depois** do `build.yml` (APK) terminar com sucesso, no **mesmo commit** (`workflow_run` + `head_sha`). Só publica build de `push` na `main` cujo commit ainda é o topo da `main` (`scripts/deploy_web_topo.sh`); build por `workflow_dispatch`, de branch ou antigo nunca publica. Antes de publicar, `scripts/deploy_web_check.sh` confere noindex, baseUrl, robots, backend de produção e o commit no bundle. APK falhou → site não sai; deploy falhou → Actions vermelho.
+- **Mesma versão à vista:** o menu mostra "Versão <versão> · <commit curto>" (`src/appVersion.js`; `EXPO_PUBLIC_COMMIT` = commit do build no `build.yml` e no `deploy-web.yml`). O Verify APK e a conferência do site falham se o commit não estiver no bundle. Build local e quality-gate mostram "local". A `APP_VERSION` repete o `version` do `app.json` (o teste confere).
 
 **O que é diferente na web e por quê**
 

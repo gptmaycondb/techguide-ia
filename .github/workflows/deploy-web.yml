@@ -1,0 +1,80 @@
+name: Deploy web (GitHub Pages)
+
+# Publica o site DEPOIS do build do APK dar certo, no MESMO commit (requisito "app e web juntos").
+# Só publica quando o build veio de um push na main e o commit ainda é o topo da main (ajuste E):
+# build por workflow_dispatch (inclusive em branch) nunca publica, e um build antigo que termina
+# depois de um mais novo não sobrescreve o site. Falhou → o Actions fica vermelho.
+on:
+  workflow_run:
+    workflows: ["Build Android APK"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Checkout (commit do build)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Conferir que o commit ainda é o topo da main
+        id: topo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/deploy_web_topo.sh
+
+      - name: Setup Node.js
+        if: steps.topo.outputs.publish == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.topo.outputs.publish == 'true'
+        run: npm ci
+
+      - name: Export web (baseUrl do Pages + commit no menu)
+        if: steps.topo.outputs.publish == 'true'
+        env:
+          TG_WEB_BASE_URL: /techguide-ia
+          EXPO_PUBLIC_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        # --clear: o cache do Metro guardaria um EXPO_PUBLIC_COMMIT antigo (o runner já começa limpo; é só garantia)
+        run: npx expo export --platform web --clear --output-dir dist-web
+
+      - name: Conferir o site exportado
+        if: steps.topo.outputs.publish == 'true'
+        run: bash scripts/deploy_web_check.sh dist-web "$HEAD_SHA"
+
+      - name: Upload do site
+        if: steps.topo.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web
+
+      - name: Publicar no GitHub Pages
+        if: steps.topo.outputs.publish == 'true'
+        id: deploy
+        uses: actions/deploy-pages@v4

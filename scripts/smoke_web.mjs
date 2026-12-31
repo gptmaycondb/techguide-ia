@@ -267,6 +267,9 @@ try {
   await page.getByText('Consulta', { exact: true }).last().click().catch(() => {}); await sleep(500);
   await page.getByText('☰').first().click(); await sleep(600);
   t('menu lateral sem "Desbloqueio por biometria" (biometria indisponível na web)', (await page.getByText('Desbloqueio por biometria').count()) === 0);
+  const ver = await page.getByText(/^Versão \d+\.\d+\.\d+ · /).first().innerText().catch(() => '');
+  t(`menu mostra a versão ("${ver}")`, new RegExp(`^Versão ${process.env.SMOKE_EXPECT_VERSION || '\\d+\\.\\d+\\.\\d+ · (local|[0-9a-f]{7})'}$`).test(ver), ver);
+  await shot(page, '3b_menu');
   await page.getByText('Sair', { exact: true }).first().click(); await sleep(1000);
   st = await storage(page);
   t('Sair volta ao login e apaga a sessão dos dois armazenamentos', await isLoginScreen(page) && authKeys(st.local).length === 0 && authKeys(st.session).length === 0);

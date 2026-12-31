@@ -15,6 +15,7 @@ import { appAlert } from './appAlert';
 import { colors as C, radius } from './theme';
 import Tag from './components/Tag';
 import ActionButton from './components/ActionButton';
+import { APP_VERSION_LABEL } from './appVersion';
 
 export default function DrawerContent({ manual, mode, onQuestion, onLogout, onClearAllConversations, showAssistant, onOpenAssistant, provider, visibleProviders = [], onChangeProvider, biometricAvailable = false, biometricEnabled = false, onEnableBiometric, onDisableBiometric }) {
   const [providerModalOpen, setProviderModalOpen] = useState(false);
@@ -150,6 +151,8 @@ export default function DrawerContent({ manual, mode, onQuestion, onLogout, onCl
           <Text style={styles.logoutIcon}>🚪</Text>
           <Text style={styles.logoutText}>Sair</Text>
         </ActionButton>
+
+        <Text style={styles.versionText} selectable>{APP_VERSION_LABEL}</Text>
       </View>
 
       <Modal visible={providerModalOpen} transparent animationType="fade" onRequestClose={() => setProviderModalOpen(false)}>
@@ -251,6 +254,7 @@ const styles = StyleSheet.create({
   logoutBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 10, borderRadius: radius.md, borderWidth: 1, borderColor: C.dangerBorder, backgroundColor: C.dangerSurface },
   logoutIcon: { fontSize: 16 },
   logoutText: { color: C.danger, fontSize: 14, fontWeight: '600' },
+  versionText: { color: C.dim, fontSize: 11, textAlign: 'center', marginTop: 10 },
 
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.65)' },
   modalCard: {
