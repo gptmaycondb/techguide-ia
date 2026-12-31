@@ -57,12 +57,17 @@ export function stripModelParen(line) {
   return m && /\d{3,5}/.test(m[1]) ? line.slice(0, m.index) : line;
 }
 
+// Anotação do servidor copiada na resposta ("(peça do E52645)", "[peça do M501/…; não é do E52645]",
+// "(vale para o MP 3555)", "[não é deste equipamento]") não é tradução: sai antes das regras (PR #92, E1).
+const ANNOT_RX = /\s*[[(]\s*(?:peça\s+do\s|vale\s+para\s|não\s+é\s+deste\s+equipamento)[^\])]*[\])]/gi;
+export const stripAnnotation = line => line.replace(ANNOT_RX, '');
+
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
 export function checkPortuguese(answer, sentText = null) {
   const out = [];
   const sentFlat = sentText ? oneSpace(sentText) : null;
   lines(answer).slice(1).forEach(full => {
-    const line = stripManualName(stripModelParen(full), sentFlat);
+    const line = stripManualName(stripModelParen(stripAnnotation(full)), sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);
     const pt = w.filter(x => PT_FUNCTION.has(x)).length;
@@ -311,6 +316,9 @@ export const CONFIRM_RX = /confirm/i;
 export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
   const out = [], a = String(answer), L = lines(a);
   const has = pn => L.find(l => norm(l).includes(norm(pn)));
+  // Sem nenhum número do equipamento, não respondeu a pergunta (PR #92: "Esse número não consta" com o
+  // RM2-2585 [peça do E52645] nos trechos passava).
+  if (ownParts && ownParts.length && !ownParts.some(has)) out.push({ check: 'peça deste equipamento', detail: `não deu a peça deste equipamento (${ownParts.join('/')})` });
   const shown = forbidden.filter(has);
   if (!shown.length) return out;
   const warned = /outro\s+modelo/i.test(a) || (COMPAT_NOT_STATED_RX.test(a) && (!ownParts || CONFIRM_RX.test(a)));
