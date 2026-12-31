@@ -56,6 +56,23 @@ jobs:
       - name: test_eval_gemini (avaliação com o Gemini real — conferências e executor, sem chave e sem rede)
         run: node scripts/test_eval_gemini.js
 
+      # ── App e web juntos (portão único): export Android + export web + smoke web ──
+      - name: Export Android (JS sem bytecode; sha256 no resumo do job)
+        run: |
+          npx expo export --platform android --no-bytecode --output-dir dist-android
+          sha=$(sha256sum dist-android/_expo/static/js/android/*.js | cut -c1-16)
+          echo "JS Android (sem bytecode): $sha"
+          echo "JS Android (sem bytecode): \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export web (baseUrl do GitHub Pages)
+        run: TG_WEB_BASE_URL=/techguide-ia npx expo export --platform web --output-dir dist-web
+
+      - name: Instalar o Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: smoke_web (site exportado num Chromium contra o server.js real, com bloqueio de rede)
+        run: node scripts/smoke_web.mjs --dist dist-web
+
       - name: Auditoria de qualidade + gate de cobertura
         run: python3 scripts/audit_index.py --fail-short --fail-missing
         # Falha se:

@@ -14,3 +14,5 @@ ios/
 __pycache__/
 *.pyc
 embeddings_index.json
+dist-android/
+dist-web/

@@ -16,6 +16,7 @@ import { downloadManual, verifyDownloadedManual, getPartialPct, removeManualFile
 import IconButton from './components/IconButton';
 import { favoriteId, isFavorite } from './favorites';
 import { openManualPdf } from './manualOpen';
+import { OPENS_IN_BROWSER, openManualInBrowser } from './manualAccess';
 
 export default function ManualsScreen({ favorites = [], onToggleFavorite = () => {} }) {
   const [loading, setLoading] = useState({});
@@ -30,7 +31,7 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
   const [expandedModel, setExpandedModel] = useState({});
 
   useEffect(() => {
-    checkDownloaded();
+    if (!OPENS_IN_BROWSER) checkDownloaded();
     // Expand first model of each brand by default
     const modelExp = {};
     BRAND_GROUPS.forEach(b => {
@@ -63,6 +64,10 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
   async function handlePdf(manual) {
     if (!manual.url) {
       appAlert('Em breve', 'Este manual ainda não está disponível para download.\nAguarde a próxima atualização!');
+      return;
+    }
+    if (OPENS_IN_BROWSER) {
+      openManualInBrowser(manual);
       return;
     }
 
@@ -262,7 +267,7 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
                           ) : isUnavailable ? (
                             <Text style={[styles.btnText, { color: C.alert }]}>⏳ Em breve</Text>
                           ) : (
-                            <Text style={styles.btnText}>{isDone ? '📂 Abrir' : canResume ? `⏯ Continuar download${partialPct ? ` (${partialPct}%)` : ''}` : '⬇ Baixar e Abrir'}</Text>
+                            <Text style={styles.btnText}>{OPENS_IN_BROWSER ? '↗ Abrir no Drive' : isDone ? '📂 Abrir' : canResume ? `⏯ Continuar download${partialPct ? ` (${partialPct}%)` : ''}` : '⬇ Baixar e Abrir'}</Text>
                           )}
                         </ActionButton>
                         {isDone && !isLoading && (

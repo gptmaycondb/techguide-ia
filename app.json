@@ -43,6 +43,16 @@
         "projectId": "a9d37ee2-24cc-456f-a558-49c21c31da60"
       }
     },
-    "owner": "maycondb"
+    "owner": "maycondb",
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./public/icons/icon-192.png",
+      "name": "TechGuide IA",
+      "shortName": "TechGuide",
+      "lang": "pt-BR",
+      "backgroundColor": "#0d0f14",
+      "themeColor": "#0d0f14"
+    }
   }
 }

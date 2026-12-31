@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <!-- viewport-fit=cover: o app ocupa a tela toda no iPhone (entalhe e barra inferior);
+         o SafeAreaView do react-native-web aplica as margens env(safe-area-inset-*).
+         interactive-widget=resizes-content: no Android/Chrome o teclado encolhe a página. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!-- Site fora dos buscadores (o robots.txt de um site de projeto do GitHub Pages não é lido
+         pelos buscadores, que só leem o da raiz do domínio; esta meta é a que vale). -->
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0d0f14" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="TechGuide" />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="icon" type="image/png" href="icons/icon-192.png" />
+    <title>TechGuide IA</title>
+    <style id="expo-reset">
+      html, body { height: 100%; margin: 0; background: #0d0f14; }
+      /* A rolagem é das ScrollViews do app, não da página */
+      body { overflow: hidden; overscroll-behavior: none; }
+      /* Altura = área visível (no iPhone, o teclado não encolhe a página: --app-height vem do
+         visualViewport, ver o script abaixo). A largura máxima (~820 px) fica no app
+         (src/appFrame.web.js), não aqui: o assistente e o tour se posicionam pela janela. */
+      #root {
+        display: flex;
+        flex: 1;
+        height: var(--app-height, 100%);
+      }
+    </style>
+  </head>
+
+  <body>
+    <noscript>Ative o JavaScript para usar o TechGuide IA.</noscript>
+    <div id="root"></div>
+    <script>
+      // Teclado no iPhone: o Safari não encolhe a página quando o teclado abre, e a barra de
+      // pergunta ficaria escondida. A altura do app acompanha a área visível de verdade.
+      (function () {
+        var vv = window.visualViewport;
+        if (!vv) return;
+        function fit() {
+          document.documentElement.style.setProperty('--app-height', vv.height + 'px');
+          if (window.scrollY) window.scrollTo(0, 0);
+        }
+        vv.addEventListener('resize', fit);
+        vv.addEventListener('scroll', fit);
+        fit();
+      })();
+    </script>
+  </body>
+</html>
