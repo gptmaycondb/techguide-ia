@@ -131,6 +131,7 @@ src/
   onboarding.js     ← textos e passos do tutorial (1ª vez por usuário; "Ver tutorial" no menu)
   tutorialPlatform(.web).js← passo 4 e chave do visto por plataforma (site: hash do e-mail)
   TutorialAssistant.js← assistente do tutorial (só aparece com o tutorial aberto; sem dicas)
+  userData(.web).js← conversa e favoritos por usuário (site: só na aba sem "Manter conectado")
   tutorialLayout.js ← posição do balão/assistente pela janela ATUAL (função pura, testada)
   DrawerContent.js  ← drawer lateral; inclui seletor de modelo de IA (modal)
 .claude/
@@ -281,6 +282,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 | `src/biometrics.web.js` | `src/biometrics.js` (e-mail + senha no Keystore, liberados pela digital/rosto) | Biometria **sempre indisponível**: nunca grava, nunca lê, nunca oferece ativar; não importa o `expo-secure-store` nem o `expo-local-authentication` | Nenhuma credencial vai para o navegador, mesmo que essas bibliotecas ganhem suporte web um dia |
 | `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o tutorial e o menu se posicionam pela janela inteira |
 | `src/tutorialPlatform.web.js` | `src/tutorialPlatform.js` (passo 4: "Dá para baixar e consultar sem internet"; visto em `tg_onboarding_done_<email>`) | Passo 4 do tutorial: "Eles abrem no Google Drive"; o visto do tutorial usa um **hash** do e-mail na chave (`tg_onboarding_done_h_<hash>`) e migra a chave antiga | No site não há download; o navegador pode ser de um cliente e a chave não pode deixar o e-mail gravado (nem sem "Manter conectado") |
+| `src/userData.web.js` | `src/userData.js` (conversa e favoritos no AsyncStorage, `tg_<tipo>_<email>`) | Sem "Manter conectado": conversa e favoritos no `sessionStorage` (somem ao fechar a aba); com: `localStorage`. Chaves com **hash** do e-mail (`tg_<tipo>_h_<hash>`); migra e apaga as chaves antigas com e-mail. Limite: "reabrir aba fechada" do navegador devolve o `sessionStorage`; em computador dos outros, a garantia é "Sair" | Navegador pode ser de um cliente: sem "Manter conectado", nada pessoal sobrevive ao fechar a aba, e nenhuma chave guarda o e-mail |
 | `app.config.js` (`TG_WEB_BASE_URL`) | — (o APK não define a variável) | `baseUrl` `/techguide-ia` só no export web | O GitHub Pages serve o site em `/techguide-ia/`; no APK o `baseUrl` mudaria o endereço das imagens embutidas |
 <!-- tabela-web:fim -->
 
@@ -341,12 +343,14 @@ adicionar o handler `callXxx()` + caso no `if/else` do `app.post('/chat')` em `b
 (o sync automático cuida de enviar para `manuais-hp`).
 
 ### Histórico de conversa persistente
-`App.js` salva `allMessages` no AsyncStorage com chave `tg_messages_${authEmail}`:
+`App.js` salva `allMessages` com chave `tg_messages_${authEmail}` (app; no site, `tg_messages_h_<hash>`):
 - Carregado no init (após `restoreSession`)
 - Salvo com debounce de 800 ms a cada mudança de `allMessages`
 - Cap de 30 mensagens por manual (prune automático antes de salvar)
-- Limpo no logout (`AsyncStorage.removeItem`)
-- Isolado por usuário (chave inclui o e-mail)
+- Limpo no logout (`removeUserData`)
+- Isolado por usuário (chave inclui o e-mail; no site, hash do e-mail)
+- Leitura e gravação por `src/userData.js` (app: AsyncStorage) / `src/userData.web.js` (site: sem
+  "Manter conectado", só no `sessionStorage` — some ao fechar a aba; com, `localStorage`)
 
 ### Mensagens de erro amigáveis
 `src/ChatScreen.js` → função `friendlyError(err)` (antes do componente):

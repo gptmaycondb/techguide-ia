@@ -42,6 +42,11 @@ const BASE = '/techguide-ia';
 const API_PROD = 'https://manuais-hp.onrender.com';
 const EMAIL = 'tecnico@example.test';
 const PASSWORD = 'senha-smoke-9f3k2';
+// Dublê do Firebase com tokens parecidos com os reais: o ID token é um JWT com o e-mail
+// codificado (base64url) — a busca por texto do e-mail não o acharia; a varredura procura os tokens.
+const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const ID_TOKEN = `${b64u({ alg: 'RS256', typ: 'JWT' })}.${b64u({ email: EMAIL, user_id: 'uid-smoke-7d1', iss: 'https://securetoken.google.com/duble' })}.assinatura-smoke`;
+const REFRESH_TOKEN = 'AMf-refresh-smoke-4c2e9b1a';
 const { chromium } = createRequire(join(ROOT, 'package.json'))('playwright');
 
 let pass = 0, fail = 0;
@@ -145,8 +150,8 @@ const smokeRoute = async route => {
   const u = new URL(req.url());
   if (u.hostname === '127.0.0.1') return route.continue();
   const json = obj => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(obj) });
-  if (u.host === 'identitytoolkit.googleapis.com') return json({ idToken: 'tok-smoke', refreshToken: 'ref-smoke', email: EMAIL, expiresIn: '3600' });
-  if (u.host === 'securetoken.googleapis.com') return json({ id_token: 'tok-smoke', refresh_token: 'ref-smoke', expires_in: '3600' });
+  if (u.host === 'identitytoolkit.googleapis.com') return json({ idToken: ID_TOKEN, refreshToken: REFRESH_TOKEN, email: EMAIL, expiresIn: '3600' });
+  if (u.host === 'securetoken.googleapis.com') return json({ id_token: ID_TOKEN, refresh_token: REFRESH_TOKEN, expires_in: '3600' });
   if (u.host === 'drive.google.com') { driveOpened.push(u.href); return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Drive (dublê)</title>' }); }
   external.push(`${req.method()} ${u.host}${u.pathname}`);
   return route.abort();
@@ -167,6 +172,47 @@ const storage = p => p.evaluate(() => {
   const dump = s => Object.fromEntries(Array.from({ length: s.length }, (_, i) => s.key(i)).map(k => [k, s.getItem(k)]));
   return { local: dump(localStorage), session: dump(sessionStorage) };
 });
+// Varredura de TUDO que o site pode guardar: localStorage, sessionStorage, IndexedDB (todas as bases,
+// todos os registros), cookies e Cache Storage. Devolve o conteúdo e o que é pessoal em cada lugar.
+const NEEDLES = { email: EMAIL.toLowerCase(), idToken: ID_TOKEN, refreshToken: REFRESH_TOKEN, conversa: 'Passo 1 do GEMINI', pergunta: '66.80.03', favorito: 'model:mfpe52645' };
+async function deepScan(p) {
+  const raw = await p.evaluate(async needles => {
+    const dump = s => Object.fromEntries(Array.from({ length: s.length }, (_, i) => s.key(i)).map(k => [k, s.getItem(k)]));
+    const idb = [];
+    const dbs = indexedDB.databases ? await indexedDB.databases() : [];
+    for (const { name } of dbs) {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      const stores = {};
+      for (const sn of db.objectStoreNames) {
+        const os = db.transaction(sn, 'readonly').objectStore(sn);
+        const [keys, vals] = await Promise.all([os.getAllKeys(), os.getAll()].map(r => new Promise(res => { r.onsuccess = () => res(r.result); })));
+        stores[sn] = keys.map((k, i) => [k, vals[i]]);
+      }
+      db.close();
+      idb.push({ name, stores });
+    }
+    const cache = [];
+    for (const n of (globalThis.caches ? await caches.keys() : [])) {
+      const c = await caches.open(n);
+      for (const req of await c.keys()) {
+        const body = (await (await c.match(req)).text()).toLowerCase();
+        cache.push({ cache: n, url: req.url, hits: Object.entries(needles).filter(([, v]) => body.includes(v.toLowerCase())).map(([k]) => k) });
+      }
+    }
+    return { local: dump(localStorage), session: dump(sessionStorage), idb, cache };
+  }, NEEDLES);
+  raw.cookies = await p.context().cookies();
+  // Pessoal: os textos acima e qualquer JWT cujo conteúdo decodificado tenha o e-mail.
+  const jwtWithEmail = txt => (txt.match(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g) || []).some(j => { try { return Buffer.from(j.split('.')[1], 'base64url').toString().toLowerCase().includes(NEEDLES.email); } catch { return false; } });
+  const hitsOf = txt => { const low = String(txt).toLowerCase(); const h = Object.entries(NEEDLES).filter(([, v]) => low.includes(v.toLowerCase())).map(([k]) => k); if (jwtWithEmail(String(txt))) h.push('jwt-com-email'); return h; };
+  const found = [];
+  for (const area of ['local', 'session']) for (const [k, v] of Object.entries(raw[area])) { const h = hitsOf(`${k} ${v}`); if (h.length) found.push({ onde: `${area}Storage`, chave: k, h }); }
+  for (const db of raw.idb) for (const [sn, rows] of Object.entries(db.stores)) for (const [k, v] of rows) { const h = hitsOf(JSON.stringify([k, v])); if (h.length) found.push({ onde: `IndexedDB ${db.name}/${sn}`, chave: String(k), h }); }
+  for (const ck of raw.cookies) { const h = hitsOf(`${ck.name} ${ck.value}`); if (h.length) found.push({ onde: 'cookie', chave: ck.name, h }); }
+  for (const e of raw.cache) if (e.hits.length) found.push({ onde: `Cache ${e.cache}`, chave: e.url, h: e.hits });
+  return { raw, found };
+}
+const showScan = (label, sc) => console.log(`      ${label}: IndexedDB=${JSON.stringify(sc.raw.idb.map(d => ({ base: d.name, lojas: Object.fromEntries(Object.entries(d.stores).map(([n, r]) => [n, r.length])) })))} cookies=${sc.raw.cookies.length} cache=${sc.raw.cache.length} | pessoal: ${JSON.stringify(sc.found)}`);
 const hasPassword = st => JSON.stringify(st).includes(PASSWORD);
 const authKeys = o => Object.keys(o).filter(k => k.startsWith('tg_secure:auth_'));
 const tourOn = async p => (await p.getByLabel('Fechar tutorial').count()) > 0;
@@ -319,6 +365,109 @@ try {
   t('marcado: aba nova continua conectada', !(await isLoginScreen(tab3)));
   await tab3.close();
 
+  // ── Privacidade: favorito + pergunta; fechar a aba SEM "Sair" ──
+  console.log('\n[privacidade] sem "Manter conectado", nada pessoal sobrevive ao fechar a aba; com, volta sem e-mail nas chaves');
+  const openLogged = async keep => {
+    const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await c.route('**/*', smokeRoute);
+    const p1 = await c.newPage(); watch(p1);
+    await p1.goto(URL_SITE, { waitUntil: 'load' }); await waitLoginOrApp(p1);
+    await doLogin(p1, keep); await chooseHp(p1);
+    for (let i = 0; i < 30 && !(await tourOn(p1)); i++) await sleep(100); // 1ª vez deste navegador: o tutorial abre
+    if (await tourOn(p1)) { await p1.getByLabel('Fechar tutorial').click(); await sleep(500); }
+    if (!(await p1.getByPlaceholder('Pesquise no manual...').count())) { await p1.getByText('E52645', { exact: false }).first().click(); await sleep(1000); }
+    // favorito + pergunta
+    await p1.getByText('Trocar ▾').click(); await sleep(600);
+    await p1.getByText('☆').locator('visible=true').first().click(); await sleep(500);
+    const starred = await p1.getByText('★').locator('visible=true').count();
+    await p1.getByText('✕', { exact: true }).locator('visible=true').first().click(); await sleep(400); // fecha a lista
+    const inp = p1.getByPlaceholder('Pesquise no manual...'); await inp.fill('66.80.03'); await inp.press('Enter');
+    for (let i = 0; i < 100 && !(await p1.innerText('body')).includes('Passo 1 do GEMINI'); i++) await sleep(100);
+    await sleep(1500); // gravação da conversa (debounce de 800 ms)
+    return { c, p1, starred };
+  };
+  const reopen = async (c, p1) => { await p1.close(); const p2 = await c.newPage(); watch(p2); await p2.goto(URL_SITE, { waitUntil: 'load' }); await waitLoginOrApp(p2); await sleep(800); return p2; };
+  const signOut = async p => { await p.getByText('☰').first().click(); await sleep(600); await p.getByText('Sair', { exact: true }).first().click(); await sleep(1200); };
+  const personalKeys = st => Object.keys(st.local).concat(Object.keys(st.session)).filter(k => /^tg_(favorites|messages)_/.test(k));
+  const kinds = (sc, names) => sc.found.filter(f => f.h.some(h => names.includes(h)));
+  const TOKENS = ['idToken', 'refreshToken', 'jwt-com-email'], CONVERSA = ['conversa', 'pergunta'];
+  {
+    const { c, p1, starred } = await openLogged(false);
+    const before = await deepScan(p1); showScan('sem "Manter conectado", aba aberta', before);
+    const bk = personalKeys({ local: before.raw.local, session: before.raw.session });
+    t(`sem "Manter conectado": favorito marcado (${starred}) e conversa gravados só na aba, com hash na chave`,
+      starred > 0 && bk.length === 2 && bk.every(k => k in before.raw.session && /_h_[0-9a-f]{32}$/.test(k)), JSON.stringify(bk));
+    t('a varredura enxerga o token: com a aba aberta, o ID token (JWT com o e-mail) e o refresh estão no sessionStorage',
+      kinds(before, ['jwt-com-email']).some(f => f.onde === 'sessionStorage') && kinds(before, ['refreshToken']).some(f => f.onde === 'sessionStorage'), JSON.stringify(before.found));
+    const p2 = await reopen(c, p1);
+    const after = await deepScan(p2); showScan('sem "Manter conectado", aba fechada SEM "Sair" e site aberto de novo', after);
+    t('sem "Manter conectado", fechar a aba SEM "Sair": pede login; nada pessoal (e-mail, token, conversa, favorito) em localStorage, sessionStorage, IndexedDB, cookies e Cache',
+      await isLoginScreen(p2) && after.found.length === 0, JSON.stringify(after.found));
+    await c.close();
+  }
+  {
+    const { c, p1 } = await openLogged(false);
+    await signOut(p1);
+    const sc = await deepScan(p1); showScan('sem "Manter conectado", "Sair" com a aba aberta', sc);
+    t('sem "Manter conectado", "Sair" com a aba aberta: nenhum token, conversa nem e-mail em nenhum lugar (só o favorito, com hash)',
+      await isLoginScreen(p1) && kinds(sc, [...TOKENS, ...CONVERSA, 'email']).length === 0 && kinds(sc, ['favorito']).every(f => /^tg_favorites_h_[0-9a-f]{32}$/.test(f.chave)), JSON.stringify(sc.found));
+    await c.close();
+  }
+  {
+    const { c, p1 } = await openLogged(true);
+    const p2 = await reopen(c, p1);
+    await chooseHp(p2); await sleep(800);
+    if (!(await p2.getByPlaceholder('Pesquise no manual...').count())) { await p2.getByText('E52645', { exact: false }).first().click(); await sleep(1000); }
+    const body = await p2.innerText('body');
+    await p2.getByText('Trocar ▾').click(); await sleep(600);
+    const starredAgain = await p2.getByText('★').locator('visible=true').count();
+    await p2.getByText('✕', { exact: true }).locator('visible=true').first().click(); await sleep(400);
+    t(`com "Manter conectado": ao reabrir continua logado, com a conversa e o favorito (${starredAgain})`,
+      !(await isLoginScreen(p2)) && body.includes('66.80.03') && body.includes('Passo 1 do GEMINI') && starredAgain > 0, body.slice(-200));
+    const st = await deepScan(p2); showScan('com "Manter conectado", reaberto', st);
+    t('com "Manter conectado": favoritos e conversa no localStorage com hash na chave; nenhuma chave com o e-mail',
+      personalKeys({ local: st.raw.local, session: {} }).length === 2 && personalKeys(st.raw).every(k => /_h_[0-9a-f]{32}$/.test(k)) && !Object.keys(st.raw.local).some(k => k.toLowerCase().includes(EMAIL.toLowerCase())),
+      JSON.stringify(Object.keys(st.raw.local)));
+    await signOut(p2);
+    const out = await deepScan(p2); showScan('com "Manter conectado", depois de "Sair"', out);
+    t('com "Manter conectado", "Sair": nenhum token nem conversa; e-mail só nos e-mails recentes (de propósito); favorito só com hash',
+      await isLoginScreen(p2) && kinds(out, [...TOKENS, ...CONVERSA]).length === 0 && kinds(out, ['email']).every(f => f.chave === 'recent_emails' && f.onde === 'localStorage') && kinds(out, ['favorito']).every(f => /^tg_favorites_h_[0-9a-f]{32}$/.test(f.chave)),
+      JSON.stringify(out.found));
+    await c.close();
+  }
+  {
+    // A própria varredura funciona? Planta e-mail, JWT e refresh em IndexedDB, cookie e Cache (página de teste, contexto descartável).
+    const c = await browser.newContext(); await c.route('**/*', smokeRoute);
+    const pz = await c.newPage(); await pz.goto(URL_SITE, { waitUntil: 'load' });
+    await pz.evaluate(async ([jwt, ref]) => {
+      await new Promise(res => { const r = indexedDB.open('plantada', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => { const tx = r.result.transaction('s', 'readwrite'); tx.objectStore('s').put({ t: jwt }, 'k1'); tx.oncomplete = () => { r.result.close(); res(); }; }; });
+      document.cookie = `plant=${ref}; path=/`;
+      const ch = await caches.open('plantado'); await ch.put(location.href + '?x', new Response('{"conversa":"Passo 1 do GEMINI"}'));
+    }, [ID_TOKEN, REFRESH_TOKEN]);
+    const z = await deepScan(pz);
+    const where = new Set(z.found.map(f => f.onde.split(' ')[0]));
+    t('a varredura acha o que foi plantado: JWT com e-mail no IndexedDB, refresh no cookie, conversa no Cache',
+      where.has('IndexedDB') && where.has('cookie') && where.has('Cache') && z.found.some(f => f.h.includes('jwt-com-email')), JSON.stringify(z.found));
+    await c.close();
+  }
+  {
+    // 1ª versão do site: conversa e favoritos com o e-mail na chave, no localStorage
+    const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await c.route('**/*', smokeRoute);
+    await c.addInitScript(e => { if (!sessionStorage.getItem('seeded2')) { localStorage.setItem(`tg_favorites_${e}`, JSON.stringify([{ type: 'model', id: 'model:mfpe52645', label: 'MFP E52645', modelId: 'mfpe52645' }])); localStorage.setItem(`tg_messages_${e}`, JSON.stringify({ mfpe52645: [{ id: 'u1', role: 'user', text: 'pergunta antiga 13.B9.A1' }] })); sessionStorage.setItem('seeded2', '1'); } }, EMAIL);
+    const p3 = await c.newPage(); watch(p3);
+    await p3.goto(URL_SITE, { waitUntil: 'load' }); await waitLoginOrApp(p3);
+    await doLogin(p3, false); await chooseHp(p3); await sleep(600);
+    for (let i = 0; i < 30 && !(await tourOn(p3)); i++) await sleep(100);
+    if (await tourOn(p3)) { await p3.getByLabel('Fechar tutorial').click(); await sleep(400); }
+    if (!(await p3.getByPlaceholder('Pesquise no manual...').count())) { await p3.getByText('E52645', { exact: false }).first().click(); await sleep(1000); }
+    const st3 = await storage(p3);
+    t('migração: conversa e favoritos da 1ª versão aparecem, vão para a aba e as chaves com o e-mail são apagadas',
+      (await p3.innerText('body')).includes('pergunta antiga 13.B9.A1') && personalKeys({ local: st3.local, session: {} }).length === 0 && !Object.entries(st3.local).some(([k, v]) => `${k} ${v}`.toLowerCase().includes(EMAIL.toLowerCase()) && k !== 'recent_emails'),
+      JSON.stringify(Object.keys(st3.local)));
+    await c.close();
+  }
+
   // ── Migração: a 1ª versão do site gravou tg_onboarding_done_<email> ──
   console.log('\n[tutorial] chave antiga com o e-mail: vira hash, sem mostrar o tutorial de novo');
   const mig = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -339,8 +488,8 @@ try {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return route.continue();
     const json = obj => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(obj) });
-    if (u.host === 'identitytoolkit.googleapis.com') return json({ idToken: 'tok-smoke', refreshToken: 'ref-smoke', email: EMAIL, expiresIn: '3600' });
-    if (u.host === 'securetoken.googleapis.com') return json({ id_token: 'tok-smoke', refresh_token: 'ref-smoke', expires_in: '3600' });
+    if (u.host === 'identitytoolkit.googleapis.com') return json({ idToken: ID_TOKEN, refreshToken: REFRESH_TOKEN, email: EMAIL, expiresIn: '3600' });
+    if (u.host === 'securetoken.googleapis.com') return json({ id_token: ID_TOKEN, refresh_token: REFRESH_TOKEN, expires_in: '3600' });
     external.push(`celular ${u.host}${u.pathname}`); return route.abort();
   });
   const pp = await phone.newPage(); watch(pp);

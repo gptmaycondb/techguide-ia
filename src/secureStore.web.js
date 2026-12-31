@@ -5,6 +5,9 @@
 // O modo vem da própria gravação de "auth_remember" pelo auth.js (true/false).
 const PREFIX = 'tg_secure:';
 const MODE_KEY = 'auth_remember';
+// "Manter conectado" marcado? (também usado pelo userData.web.js para conversa e favoritos)
+export const KEEP_SIGNED_IN_KEY = PREFIX + MODE_KEY;
+export const isKeepSignedIn = win => win.localStorage.getItem(KEEP_SIGNED_IN_KEY) === 'true';
 const isPasswordKey = key => /password/i.test(key);
 
 export function createWebSecureStore(getWin) {
@@ -16,7 +19,7 @@ export function createWebSecureStore(getWin) {
     return names;
   };
   const moveAll = (from, to) => { for (const n of ours(from)) { to.setItem(n, from.getItem(n)); from.removeItem(n); } };
-  const keepSignedIn = () => stores().local.getItem(k(MODE_KEY)) === 'true';
+  const keepSignedIn = () => isKeepSignedIn(getWin());
 
   return {
     async setItemAsync(key, value) {

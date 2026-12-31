@@ -17,10 +17,12 @@ import DrawerContent from './src/DrawerContent';
 import ManualsScreen from './src/ManualsScreen';
 import TutorialAssistant from './src/TutorialAssistant';
 import FavoritesScreen from './src/FavoritesScreen';
-import { favoriteId, addFavorite, removeFavorite, isFavorite, listFavorites, saveFavorites } from './src/favorites';
+import { favoriteId, addFavorite, removeFavorite, isFavorite } from './src/favorites';
+import { listFavorites, saveFavorites } from './src/favoritesStore';
 import { getCodeFavoriteRestoreMessages } from './src/codeFavorites';
 import { ONBOARDING_STEPS, ONBOARDING_WELCOME, getOnboardingStep, onboardingStepText } from './src/onboarding';
 import { PLATFORM_STEP_TEXT, onboardingStorageKey, legacyOnboardingKeys } from './src/tutorialPlatform';
+import { getUserData, setUserData, removeUserData, prepareUserData } from './src/userData';
 import { clearAllConversations, clearConversation, deleteConversationMessage, markInterruptedMessages } from './src/conversationState';
 import { activeRequestIds } from './src/chatRequest';
 import { colors as C, radius, spacing } from './src/theme';
@@ -133,7 +135,7 @@ export default function App() {
       const pruned = Object.fromEntries(
         Object.entries(allMessages).map(([k, msgs]) => [k, msgs.slice(-30)])
       );
-      try { await AsyncStorage.setItem(`tg_messages_${authEmail}`, JSON.stringify(pruned)); } catch {}
+      try { await setUserData('messages', authEmail, JSON.stringify(pruned)); } catch {}
     }, 800);
     return () => { if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current); };
   }, [allMessages, authEmail, authStatus]);
@@ -151,8 +153,10 @@ export default function App() {
   }
 
   async function initAuthedUser(email) {
+    // Erro ao preparar não impede o login: entra sem histórico, com os dados de origem intactos.
+    try { await prepareUserData(email); } catch {}
     try {
-      const saved = await AsyncStorage.getItem(`tg_messages_${email}`);
+      const saved = await getUserData('messages', email);
       if (saved) setAllMessages(markInterruptedMessages(JSON.parse(saved), activeRequestIds()));
       const onboardingKey = await onboardingStorageKey(email);
       for (const legacy of legacyOnboardingKeys(email)) {
@@ -300,7 +304,7 @@ export default function App() {
   async function handleLogout() {
     closeDrawer();
     if (authEmail) {
-      try { await AsyncStorage.removeItem(`tg_messages_${authEmail}`); } catch {}
+      try { await removeUserData('messages', authEmail); } catch {}
     }
     await logout();
     setAuthStatus('guest');
@@ -456,7 +460,7 @@ export default function App() {
     skipPersistRef.current = true;
     setAllMessages(clearAllConversations());
     if (authEmail) {
-      try { await AsyncStorage.removeItem(`tg_messages_${authEmail}`); } catch {}
+      try { await removeUserData('messages', authEmail); } catch {}
     }
   }
 

@@ -146,6 +146,8 @@ console.log('\n[.web.js] par nativo com os mesmos nomes + tabela "o que é difer
   for (const f of appFiles) {
     for (const m of sources[f].matchAll(/(?:from\s+|import\s*\(\s*|require\(\s*)['"]([^'"]+)['"]/g)) {
       const spec = m[1];
+      // Exceção: um arquivo .web.js pode importar outro .web.js pelo nome completo (só existe na web).
+      if (f.endsWith('.web.js') && /\.web\.js$/.test(spec)) continue;
       if (paired.some(name => new RegExp(`(^|/)${name}\\.(web\\.|native\\.)?js$`).test(spec))) explicit.push(`${f}: ${spec}`);
     }
   }
@@ -252,6 +254,98 @@ console.log('\n[web] secureStore, login, manuais no Drive, moldura, batch');
     [noVar === appJson, withVar.experiments?.baseUrl, withVar.android?.package], [true, '/techguide-ia', 'com.techguide.ia']);
   check('quality-gate: export Android + export web (com TG_WEB_BASE_URL) + smoke web',
     ['npx expo export --platform android --no-bytecode', 'TG_WEB_BASE_URL=/techguide-ia npx expo export --platform web', 'node scripts/smoke_web.mjs --dist dist-web'].every(x => read('.github/workflows/quality-gate.yml').includes(x)), true);
+}
+
+// ── Conversa e favoritos no site: sem "Manter conectado", só na aba; chaves sem e-mail ──
+console.log('\n[userData.web.js] conversa e favoritos: sessionStorage sem "Manter conectado"; hash do e-mail nas chaves');
+{
+  const fakeStorage = () => { const m = new Map(); return { get length() { return m.size; }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), _m: m }; };
+  const { createWebUserData, USER_DATA_KINDS } = await import('../src/userData.web.js');
+  const { createWebSecureStore } = await import('../src/secureStore.web.js');
+  const E = 'Tecnico@Cliente.com.br';
+  const newWin = () => ({ localStorage: fakeStorage(), sessionStorage: fakeStorage() });
+  const dump = w => JSON.stringify([...w.localStorage._m, ...w.sessionStorage._m]);
+  const hasEmail = w => /tecnico@cliente/i.test(dump(w));
+  // "fechar a aba" = perder o sessionStorage; o localStorage fica.
+  const closeTab = w => ({ localStorage: w.localStorage, sessionStorage: fakeStorage() });
+  const login = async (w, keep) => { const S = createWebSecureStore(() => w); await S.setItemAsync('auth_email', E); await S.setItemAsync('auth_remember', keep ? 'true' : 'false'); };
+  check('tipos de dado pessoal cobertos: conversa e favoritos', USER_DATA_KINDS, ['messages', 'favorites']);
+
+  let w = newWin(); let U = createWebUserData(() => w);
+  await login(w, false); await U.prepareUserData(E);
+  await U.setUserData('favorites', E, '[{"id":"model:mfpe52645"}]'); await U.setUserData('messages', E, '{"mfpe52645":[{"text":"66.80.03"}]}');
+  const key = await U.userDataKey('favorites', E);
+  check('chave sem o e-mail: tg_<tipo>_h_<32 hex>', [/^tg_favorites_h_[0-9a-f]{32}$/.test(key), /tecnico|cliente|@/i.test(key)], [true, false]);
+  check('sem "Manter conectado": conversa e favoritos só no sessionStorage; nada pessoal no localStorage',
+    [[...w.sessionStorage._m.keys()].filter(k => !k.startsWith('tg_secure:')).length, [...w.localStorage._m.keys()]], [2, []]);
+  w = closeTab(w); U = createWebUserData(() => w);
+  check('sem "Manter conectado", fechar a aba SEM "Sair": nenhum e-mail, conversa ou favorito sobra', [hasEmail(w), /66\.80\.03|mfpe52645/.test(dump(w)), w.localStorage._m.size], [false, false, 0]);
+
+  w = newWin(); U = createWebUserData(() => w);
+  await login(w, true); await U.prepareUserData(E);
+  await U.setUserData('favorites', E, '["fav"]'); await U.setUserData('messages', E, '"conversa"');
+  w = closeTab(w); U = createWebUserData(() => w);
+  check('com "Manter conectado": favoritos e conversa voltam ao reabrir', [await U.getUserData('favorites', E), await U.getUserData('messages', E)], ['["fav"]', '"conversa"']);
+  check('com "Manter conectado": nenhuma chave com o e-mail', [...w.localStorage._m.keys()].some(k => /tecnico|cliente|@/i.test(k)), false);
+  await login(w, false); await U.prepareUserData(E);
+  check('depois, login SEM "Manter conectado": os dados vão para a aba e saem do localStorage', [await U.getUserData('favorites', E), [...w.localStorage._m.keys()].filter(k => /^tg_(favorites|messages)_/.test(k))], ['["fav"]', []]);
+  await login(w, true); await U.prepareUserData(E); await U.setUserData('messages', E, '"c"');
+  const inLocal = w.localStorage.getItem(await U.userDataKey('messages', E));
+  await U.removeUserData('messages', E);
+  check('apagar a conversa (Sair / Limpar) apaga dos dois armazenamentos (estava no localStorage)', [inLocal, w.localStorage.getItem(await U.userDataKey('messages', E)), w.sessionStorage.getItem(await U.userDataKey('messages', E))], ['"c"', null, null]);
+
+  // 1ª versão do site: tg_favorites_<email> e tg_messages_<email> no localStorage
+  w = newWin(); w.localStorage.setItem(`tg_favorites_${E}`, '["antigo"]'); w.localStorage.setItem(`tg_messages_${E}`, '"conversa antiga"');
+  U = createWebUserData(() => w); await login(w, false); await U.prepareUserData(E);
+  check('migração: chaves antigas com o e-mail apagadas; dados vão para a aba (sem "Manter conectado")',
+    [w.localStorage.getItem(`tg_favorites_${E}`), w.localStorage.getItem(`tg_messages_${E}`), await U.getUserData('favorites', E), await U.getUserData('messages', E), [...w.localStorage._m.keys()].some(k => /^tg_(favorites|messages)_/.test(k))],
+    [null, null, '["antigo"]', '"conversa antiga"', false]);
+  // B) ordem: hash falso em que a 1ª chamada demora mais que as seguintes; 50 gravações sem esperar.
+  {
+    let calls = 0;
+    const slowFirstHash = async e => { calls++; await new Promise(r => setTimeout(r, calls === 1 ? 60 : 0)); return `hx${e.length}`; };
+    const wB = newWin(); const UB = createWebUserData(() => wB, slowFirstHash);
+    await Promise.all(Array.from({ length: 50 }, (_, i) => UB.setUserData('messages', E, `v${i + 1}`)));
+    check('ordem: 50 gravações seguidas sem esperar (1ª com hash mais lento) → fica a 50ª', await UB.getUserData('messages', E), 'v50');
+    const wB2 = newWin(); calls = 0; const UB2 = createWebUserData(() => wB2, slowFirstHash);
+    const ops = [UB2.setUserData('favorites', E, '["a"]'), UB2.removeUserData('favorites', E), UB2.setUserData('favorites', E, '["b"]')];
+    await Promise.all(ops);
+    check('ordem: gravar, apagar, gravar → fica a última gravação', await UB2.getUserData('favorites', E), '["b"]');
+  }
+  // C) mover sem perder: destino que recusa gravar (cota cheia) → não apaga a origem, não trava o login.
+  {
+    const wC = newWin();
+    wC.localStorage.setItem(`tg_messages_${E}`, '"conversa antiga"');
+    wC.sessionStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    const UC = createWebUserData(() => wC);
+    let threw = false;
+    try { await UC.prepareUserData(E); } catch { threw = true; }
+    check('setItem com erro no destino: prepareUserData não lança (login segue) e a origem fica intacta',
+      [threw, wC.localStorage.getItem(`tg_messages_${E}`)], [false, '"conversa antiga"']);
+    check('… e entra sem histórico (nada lido da origem)', await UC.getUserData('messages', E), null);
+    const ud = read('src/userData.web.js');
+    check('modo vem do secureStore.web.js (sem repetir "tg_secure:auth_remember")',
+      [ud.includes("import { isKeepSignedIn } from './secureStore.web.js';"), ud.includes('auth_remember')], [true, false]);
+  }
+  // D1) vetor fixo: a chave do tutorial é igual à do #88 (calculada com o código da main a37b4509).
+  {
+    const TP = await import('../src/tutorialPlatform.web.js');
+    check('vetor fixo: chave do tutorial para " Tecnico.Vetor@Exemplo.COM " = a do #88',
+      await TP.onboardingStorageKey(' Tecnico.Vetor@Exemplo.COM '), 'tg_onboarding_done_h_acf575f28f6a7aa9c60248a664b3115e');
+  }
+  // D2) só arquivos .web.js importam webHash.js (o Hermes do APK não tem crypto.subtle).
+  {
+    const importers = [...readdirSync(resolve(ROOT, 'src')).map(f => `src/${f}`), 'App.js']
+      .filter(f => f.endsWith('.js') && /from\s+['"][^'"]*webHash(\.js)?['"]/.test(read(f)));
+    check('só arquivos .web.js importam webHash.js', importers.filter(f => !f.endsWith('.web.js')), []);
+    check('… e eles existem (tutorialPlatform.web.js e userData.web.js)', importers.sort(), ['src/tutorialPlatform.web.js', 'src/userData.web.js']);
+  }
+  const appData = read('src/userData.js');
+  check('app: chaves de sempre (tg_<tipo>_<email>) no AsyncStorage; prepareUserData não faz nada',
+    [appData.includes('return `tg_${kind}_${email}`;'), appData.includes('export async function prepareUserData() {}')], [true, true]);
+  const appJs = read('App.js'), favJs = read('src/favorites.js') + read('src/favoritesStore.js');
+  check('App.js e favorites.js só usam userData (nenhuma chave tg_messages_/tg_favorites_ montada à mão); prepara antes de ler',
+    [/tg_messages_|tg_favorites_/.test(appJs + favJs), /try \{ await prepareUserData\(email\); \} catch \{\}\n\s*try \{\n\s*const saved = await getUserData\('messages', email\);/.test(appJs)], [false, true]);
 }
 
 // ── Tutorial por plataforma (passo 4 + chave do "visto" sem e-mail no site) ──
