@@ -155,6 +155,23 @@ Antes de fazer qualquer alteração que possa introduzir regressão (mudar o for
 
 PRs são abertos prontos para revisão (NÃO em draft). A revisão acontece via checkpoint na conversa antes do merge; o merge é feito manualmente pelo Maycon pelo painel. Motivo: PRs em draft não podem ser mergeados e já causaram PRs presos sem perceber.
 
+### 10. App e web sempre juntos (mesmo código)
+
+O app (APK) e o site (Expo web) saem do **mesmo código** e são publicados juntos.
+- **Diferença por plataforma só em arquivo `.web.js`** (ou `.native.js`), com o par nativo exportando os mesmos nomes. Proibido `Platform.OS === 'web'` no código e desvio por plataforma no `metro.config.js` (o `scripts/test_web_parity.js` barra no quality-gate).
+- Toda diferença fica na tabela abaixo (a mesma tabela está no `CLAUDE.md`; o teste confere que as duas são iguais e que todo `src/*.web.js` está nela).
+- **Timers:** passe o objeto `timers` de `src/timers.js`, nunca `{ setTimeout, clearTimeout }` (no navegador vira "Illegal invocation").
+- **Relatório de PR que mexe no app** mostra os dois lados: suítes + export Android + smoke web (a partir do W1b) e diz explicitamente se algo ficou diferente entre as plataformas (e, se ficou, a linha nova da tabela).
+- O backend é único e compatível com os dois e com APKs antigos; diferença de comportamento só por campo declarado pelo cliente (padrão `features`).
+
+**O que é diferente na web e por quê**
+
+<!-- tabela-web:inicio -->
+| Arquivo web | Par nativo | O que muda na web | Por quê |
+|---|---|---|---|
+| `src/appAlert.web.js` | `src/appAlert.js` (Alert do React Native) | Aviso vira `window.alert`; confirmação (cancelar + ação) vira `window.confirm` | O `Alert.alert` do react-native-web é uma função vazia: avisos e confirmações (apagar mensagem, limpar conversa) sumiriam |
+<!-- tabela-web:fim -->
+
 ---
 
 ## Comandos Canônicos

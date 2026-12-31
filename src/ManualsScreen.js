@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Alert, ActivityIndicator, SafeAreaView,
+  ActivityIndicator, SafeAreaView,
 } from 'react-native';
+import { appAlert } from './appAlert';
 import * as FileSystem from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BRAND_GROUPS } from './data';
@@ -61,7 +62,7 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
 
   async function handlePdf(manual) {
     if (!manual.url) {
-      Alert.alert('Em breve', 'Este manual ainda não está disponível para download.\nAguarde a próxima atualização!');
+      appAlert('Em breve', 'Este manual ainda não está disponível para download.\nAguarde a próxima atualização!');
       return;
     }
 
@@ -76,7 +77,7 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
 
   async function openOrDownload(manual) {
     if (await verifyDownloadedManual(manual, { fs: FileSystem })) {
-      try { await openManualPdf(manual); } catch (e) { Alert.alert('Erro ao abrir', e.message); }
+      try { await openManualPdf(manual); } catch (e) { appAlert('Erro ao abrir', e.message); }
       return;
     }
     setDownloaded(d => ({ ...d, [manual.id]: false }));
@@ -105,7 +106,7 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
     }
     if (result.status === 'interrupted') {
       setPartial(pp => ({ ...pp, [manual.id]: result.pct ?? 0 }));
-      Alert.alert(
+      appAlert(
         'Download interrompido',
         `${result.pct ? `Parou em ${result.pct}%. ` : ''}O que já foi baixado está guardado: toque em "Continuar" para seguir de onde parou.`,
         [
@@ -116,13 +117,13 @@ export default function ManualsScreen({ favorites = [], onToggleFavorite = () =>
       return;
     }
     setPartial(pp => ({ ...pp, [manual.id]: null }));
-    Alert.alert('Erro no download', result.status === 'invalid'
+    appAlert('Erro no download', result.status === 'invalid'
       ? 'O arquivo recebido não é um PDF válido. Tente novamente mais tarde.'
       : 'Não foi possível baixar o manual. Tente novamente.');
   }
 
   async function deletePdf(manual) {
-    Alert.alert('Remover', 'Remover o arquivo baixado?', [
+    appAlert('Remover', 'Remover o arquivo baixado?', [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Remover', style: 'destructive', onPress: async () => {

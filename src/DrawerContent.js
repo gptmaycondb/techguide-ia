@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { appAlert } from './appAlert';
 import { colors as C, radius } from './theme';
 import Tag from './components/Tag';
 import ActionButton from './components/ActionButton';
@@ -26,7 +26,7 @@ export default function DrawerContent({ manual, mode, onQuestion, onLogout, onCl
   if (!manual) return null;
   const topics = manual.topics[mode] || manual.topics.user;
   const activeProvider = visibleProviders.find(p => p.id === provider) || visibleProviders[0];
-  const confirmClearAll = () => Alert.alert(
+  const confirmClearAll = () => appAlert(
     'Limpar todas as conversas',
     'Todas as conversas e resultados de busca salvos neste dispositivo serão apagados. Esta ação não pode ser desfeita.',
     [{ text: 'Cancelar', style: 'cancel' }, { text: 'Limpar', style: 'destructive', onPress: onClearAllConversations }]

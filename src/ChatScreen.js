@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, memo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
-  Linking, KeyboardAvoidingView, Platform, Alert, AppState, unstable_batchedUpdates,
+  Linking, KeyboardAvoidingView, Platform, AppState,
 } from 'react-native';
 import { searchManual, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
@@ -20,6 +20,9 @@ import { canSaveCodeFavorite, createCodeFavorite } from './codeFavorites';
 import { getValidToken } from './auth';
 import { createChatRequest } from './chatRequest';
 import { createScrollScheduler, withDraft, messageItemProps } from './chatView';
+import { timers } from './timers';
+import { batchedUpdates } from './batch';
+import { appAlert } from './appAlert';
 import * as Clipboard from 'expo-clipboard';
 
 const AUTH_REQUIRED_MESSAGE = 'Sessão expirada, faça login novamente.';
@@ -199,7 +202,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     scrollRef.current = createScrollScheduler({
       scrollToEnd: opts => listRef.current?.scrollToEnd(opts),
       animated: () => !requestRef.current,
-      timers: { setTimeout, clearTimeout },
+      timers,
       now: () => Date.now(),
     });
   }
@@ -263,7 +266,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
   }, [tourTarget]);
 
   const confirmDeleteMessage = useCallback((messageId) => {
-    Alert.alert(
+    appAlert(
       'Apagar mensagem',
       'Esta mensagem será removida da conversa. Esta ação não pode ser desfeita.',
       [{ text: 'Cancelar', style: 'cancel' }, { text: 'Apagar', style: 'destructive', onPress: () => propsRef.current.onDeleteMessage(messageId) }]
@@ -281,7 +284,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       clearTimeout(copyFeedbackTimerRef.current);
       copyFeedbackTimerRef.current = setTimeout(() => setCopiedMessageId(null), 1500);
     } catch {
-      Alert.alert('Copiar mensagem', 'Nao foi possivel copiar esta mensagem.');
+      appAlert('Copiar mensagem', 'Nao foi possivel copiar esta mensagem.');
     }
   }, []);
 
@@ -408,11 +411,11 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       onTextShown: () => scrollRef.current.request(),
       env: {
         createXhr: () => new XMLHttpRequest(),
-        setTimeout,
-        clearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         now: () => Date.now(),
         appState: AppState,
-        batchedUpdates: unstable_batchedUpdates,
+        batchedUpdates,
       },
     });
     requestRef.current = request;

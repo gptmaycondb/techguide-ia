@@ -262,6 +262,23 @@ Sem `url`, o card aparece como "⏳ Em breve".
 
 ---
 
+## App e web (mesmo código)
+
+> Regras completas em `AGENTS.md` → "10. App e web sempre juntos". Resumo: diferença por
+> plataforma só em `.web.js`; nada de `Platform.OS === 'web'`; timers sempre por `src/timers.js`;
+> relatório de PR que mexe no app mostra os dois lados (suítes + export Android + smoke web) e diz
+> o que ficou diferente.
+
+**O que é diferente na web e por quê**
+
+<!-- tabela-web:inicio -->
+| Arquivo web | Par nativo | O que muda na web | Por quê |
+|---|---|---|---|
+| `src/appAlert.web.js` | `src/appAlert.js` (Alert do React Native) | Aviso vira `window.alert`; confirmação (cancelar + ação) vira `window.confirm` | O `Alert.alert` do react-native-web é uma função vazia: avisos e confirmações (apagar mensagem, limpar conversa) sumiriam |
+<!-- tabela-web:fim -->
+
+---
+
 ## Decisões arquiteturais
 
 ### ChatScreen usa ScrollView (não FlatList)
