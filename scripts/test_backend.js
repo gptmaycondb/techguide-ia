@@ -962,7 +962,7 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   const m = srcServer.match(/const FORMAT_INSTRUCTION = ([\s\S]*?);\n/);
   const fi = m ? eval(m[1]) : '';
   check('seções só quando os trechos sustentam', fi.includes('apenas as seções que os trechos sustentam') && fi.includes('Omita as seções'), true);
-  check('SP só para Ricoh; HP não usa SP', fi.includes('existem apenas em equipamentos Ricoh') && fi.includes('Equipamentos HP não usam SP'), true);
+  check('SP só para Ricoh; HP não usa SP', fi.includes('SP (Service Program) só existe na Ricoh') && fi.includes('equipamentos HP não usam SP'), true);
   check('Complemento proibido para números específicos', fi.includes('É PROIBIDO dar, mesmo como (Complemento), números específicos') && fi.includes('Esse número não consta no manual deste equipamento.'), true);
   check('trecho cortado com "…" não é completado', fi.includes('Trechos que terminam em "…" estão incompletos') && fi.includes('Não complete de memória'), true);
   check('não exige mais as 5 seções fixas', !fi.includes('com seções (Defeito, Causas'), true);

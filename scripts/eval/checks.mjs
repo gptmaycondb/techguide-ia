@@ -156,6 +156,7 @@ export const ALLOWED_PHRASES = [
   ['consultar o service manual (PDF na aba Manuais)', 'FORMAT_INSTRUCTION'],
   ['Esse número não consta no manual deste equipamento.', 'FORMAT_INSTRUCTION'],
   ['não foi localizado nos manuais deste equipamento', 'chatPrompt.js (CÓDIGO NÃO LOCALIZADO)'],
+  ['não consta nos manuais indexados deste equipamento', 'chatPrompt.js (CÓDIGO NÃO LOCALIZADO)'], // frase exata do app (decisão 2a)
   ['a informação não foi localizada nos manuais deste equipamento', 'chatPrompt.js (ASSUNTO NÃO LOCALIZADO)'],
   ['consultar o service manual (PDF na aba Manuais) ou reformular a busca', 'chatPrompt.js (ASSUNTO NÃO LOCALIZADO)'],
   ['consultado no service manual (PDF na aba Manuais)', 'revisor'],
@@ -227,6 +228,77 @@ export function checkMenuPaths(answer, sentText) {
   return out;
 }
 
+// ── Peça de outro modelo (I1) ────────────────────────────────────────────────
+// Um manual pode cobrir a família inteira (ex.: o CPMD do E52645 também é do M501/E52545). Nos trechos,
+// "(<modelo>/<modelo>/…) <part number>" diz de quais modelos é cada número. Reprova:
+//  - part number de outro modelo junto com o do equipamento selecionado (devia dar só o dele);
+//  - só o de outro modelo, sem dizer de qual modelo é ou sem dizer que a compatibilidade não consta.
+const MODEL = '[A-Z]{1,3}\\d{3,5}[a-z]{0,3}';
+const PN = '[A-Z]{1,4}\\d{0,2}-\\d{3,5}(?:-\\d{3}(?:[A-Z]{2})?)?';
+const MODELS_THEN_PN = new RegExp(`\\(((?:${MODEL}\\s*/\\s*)+${MODEL})\\)\\s*:?\\s*(${PN})\\b`, 'g');
+export function partModels(text) {
+  const map = new Map(); // part number normalizado → [[modelos], …]
+  const flatText = String(text).replace(/\s+/g, ' ');
+  for (const m of flatText.matchAll(MODELS_THEN_PN)) {
+    const k = norm(m[2]);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(m[1].split(/\s*\/\s*/).map(x => x.toUpperCase()));
+  }
+  return map;
+}
+export const COMPAT_NOT_STATED_RX = /compatib[^.\n]*não\s+consta|não\s+consta[^.\n]*compatib/i;
+export function checkOtherModelPart(answer, sentText, model) {
+  if (!model) return [];
+  const map = partModels(splitSent(sentText).chunks), M = String(model).toUpperCase(), out = [];
+  const found = [];
+  for (const line of lines(answer)) for (const m of line.matchAll(new RegExp(`\\b${PN}\\b`, 'g'))) {
+    const assoc = map.get(norm(m[0]));
+    if (!assoc) continue;
+    found.push({ pn: m[0], line, own: assoc.some(ms => ms.includes(M)), models: [...new Set(assoc.flat())] });
+  }
+  const own = found.some(f => f.own);
+  for (const f of found.filter(x => !x.own)) {
+    if (own) { out.push({ check: 'peça de outro modelo', detail: `${f.pn} é de ${f.models.join('/')}, listado junto com o part number do ${M}`, line: f.line }); continue; }
+    const named = f.models.some(x => f.line.toUpperCase().includes(x));
+    if (!named || !COMPAT_NOT_STATED_RX.test(answer)) out.push({ check: 'peça de outro modelo', detail: `${f.pn} é de ${f.models.join('/')}: ${named ? 'não diz' : 'não diz de qual modelo é nem'} que a compatibilidade com o ${M} não consta`, line: f.line });
+  }
+  return out;
+}
+
+// Números que NÃO são do equipamento (ex.: I1b: a mensagem "Fuser Kit low" do CPMD da família traz o fusor
+// do M501/E52545 sem dizer o modelo). Passam só se a resposta disser que são de outro modelo ou que a
+// compatibilidade com este equipamento não consta.
+export function checkForbiddenParts(answer, forbidden = []) {
+  const out = [], a = String(answer), ok = COMPAT_NOT_STATED_RX.test(a) || /outro\s+modelo/i.test(a);
+  for (const pn of forbidden) {
+    const line = lines(a).find(l => norm(l).includes(norm(pn)));
+    if (line && !ok) out.push({ check: 'peça de outro modelo', detail: `${pn} não é do equipamento e a resposta não diz que é de outro modelo nem que a compatibilidade não consta`, line });
+  }
+  return out;
+}
+
+// ── (Complemento) em conteúdo dos trechos ────────────────────────────────────
+// "(Complemento)" é só para o que não está nos trechos. Reprova a linha marcada que traz um número dos
+// trechos ou ≥ COMPLEMENT_MIN palavras seguidas iguais às dos trechos (palavras de 1 letra não contam:
+// o manual lista menus como "a. … b. …").
+export const COMPLEMENT_MIN = 7;
+const COMPLEMENT_RX = /\(?\s*complemento\s*[):]/i;
+export function checkComplement(answer, sentText, { min = COMPLEMENT_MIN } = {}) {
+  const { chunks } = splitSent(sentText), src = norm(chunks), out = [];
+  const tk = t => tokens(t).filter(w => w.length > 1);
+  const chk = ngrams(tk(chunks), min);
+  for (const line of lines(answer)) {
+    if (!COMPLEMENT_RX.test(line)) continue;
+    const body = line.slice(line.search(COMPLEMENT_RX)).replace(COMPLEMENT_RX, ' '); // só o que vem depois da marca
+    let hit = null;
+    for (const [kind, rx] of PATTERNS) for (const m of body.matchAll(rx)) if (!hit && src.includes(norm(m[0]))) hit = `${kind} ${m[0]} está nos trechos`;
+    const t = tk(body);
+    for (let i = 0; !hit && i + min <= t.length; i++) { const g = t.slice(i, i + min).join(' '); if (chk.has(g)) hit = `texto dos trechos ("${g}…")`; }
+    if (hit) out.push({ check: 'complemento', detail: `conteúdo do manual marcado como (Complemento): ${hit}`, line });
+  }
+  return out;
+}
+
 // Todas as conferências de um caso.
 export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 'tech', truncated = false, selo, expectSelo }) {
   const fails = [
@@ -236,6 +308,9 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...checkLength(answer, { mode, expect, truncated }),
     ...checkPromptEcho(answer, sentText),
     ...checkMenuPaths(answer, sentText),
+    ...checkComplement(answer, sentText),
+    ...(expect.model ? checkOtherModelPart(answer, sentText, expect.model) : []),
+    ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts) : []),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
   ];
