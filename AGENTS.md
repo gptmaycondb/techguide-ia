@@ -172,6 +172,25 @@ O app (APK) e o site (Expo web) saem do **mesmo código** e são publicados junt
 | `src/appAlert.web.js` | `src/appAlert.js` (Alert do React Native) | Aviso vira `window.alert`; confirmação (cancelar + ação) vira `window.confirm` | O `Alert.alert` do react-native-web é uma função vazia: avisos e confirmações (apagar mensagem, limpar conversa) sumiriam |
 <!-- tabela-web:fim -->
 
+### 11. Avaliação com o Gemini real (aviso automático de qualidade)
+
+`.github/workflows/eval-gemini.yml` avalia a QUALIDADE das respostas reais do Gemini (modelo padrão do código, `gemini-2.5-flash`) com o prompt montado pelo código da branch. É aviso: comenta no PR, não bloqueia o merge.
+- **Quando roda:** PR que mexe no que vai para a IA (FORMAT_INSTRUCTION e config do Gemini no `server.js`, prompts do `data.js`, `chatPrompt.js`, o próprio avaliador) e pelo botão (Actions → "Avaliação Gemini real" → Run workflow: `roteiro` = 6 perguntas, `todos` = 19). O 1º job, sem chave, compara a impressão digital (`scripts/eval/ai_fingerprint.mjs`) com a base. Se nada mudou, não roda e não gasta cota.
+- **Como:** `scripts/eval_gemini_live.mjs` sobe o `server.js` REAL com bloqueio de rede que só libera `generativelanguage.googleapis.com` (`E2E_ALLOW_HOSTS`) e com o Firebase em memória (`scripts/e2e/doubles-eval.cjs`), e faz `POST /chat` como o app. As conferências ficam em `scripts/eval/checks.mjs` (português, formato, fidelidade aos trechos, tamanho, não localizado, SP em HP, instrução do prompt repetida, menu fora dos trechos, selo), sem juiz de IA. SP em HP aceita "não se aplica" ou "não usa/usam/utiliza/utilizam/possui/possuem/tem/têm SP". Instrução repetida = 8+ palavras seguidas do prompt (prompt do equipamento, avisos, FORMAT_INSTRUCTION) que não estão nos trechos; as frases que o prompt manda dizer ao usuário (`ALLOWED_PHRASES`) não contam. Menu = todo caminho "A > B > C" tem que estar nos trechos (igual, ou os mesmos itens na mesma ordem). Calibração: `scripts/eval/fixtures/` (respostas reais).
+- **Defeito leve conhecido, não conferido ainda:** nome de peça em inglês com tradução entre parênteses no meio da linha (ex.: "JetLink cable (cabo de alimentação e comunicação)", E1 da 1ª rodada). Esperar mais respostas reais antes de virar regra. A pergunta que falhou é repetida 1 vez: "falha" (2/2) × "instável" (1/2). Um 429 para a rodada.
+- **Cota:** é a MESMA cota grátis do app. Roteiro = 6 pedidos (até 12 com repetições); todos = 19 (até 38). O comentário mostra "pedidos usados".
+- **Chave:** só no environment `gemini-eval` (secret `GEMINI_EVAL_KEY`); só o job `avaliar` a recebe. Nunca em código, argumento, arquivo, log, artefato ou comentário. O executor varre toda saída atrás da chave e aborta sem escrever nada se ela aparecer. Nunca `pull_request_target`; PR de fork e do Dependabot não recebem a chave. O `test_eval_gemini.js` (quality-gate) guarda essas regras.
+- **Troca da chave se vazar** (nessa ordem, sem derrubar o app):
+  1. AI Studio → criar chave nova no mesmo projeto.
+  2. Render → `GEMINI_API_KEY` = nova → salvar → testar uma pergunta no app com o Gemini.
+  3. GitHub → Settings → Environments → `gemini-eval` → `GEMINI_EVAL_KEY` = nova.
+  4. AI Studio → apagar a chave antiga.
+  5. Rodar o workflow pelo botão e conferir.
+
+### 12. Bloqueio de rede em todo teste que roda o backend real
+
+Todo teste ou script que roda o `server.js` real carrega **antes** dele o `scripts/e2e/netblock.cjs` (`node -r`). O bloqueio recusa toda saída (fetch/undici, node-fetch, http/https, net, DNS; ESM e CJS) fora de `127.0.0.1` na porta do teste, e o teste FALHA se algo tentar sair (ESCAPE). Nenhuma chamada real para Google ou Anthropic em teste ou diagnóstico: nenhuma chamada a host real, nem sem chave, nem para provar liberação de rede — use host `.invalid` ou dublê. A única exceção é a avaliação com o Gemini real (item 11), que libera só `generativelanguage.googleapis.com` por lista explícita (`E2E_ALLOW_HOSTS`, host exato, porta 443).
+
 ---
 
 ## Comandos Canônicos

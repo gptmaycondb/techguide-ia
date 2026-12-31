@@ -1,0 +1,54 @@
+{
+  "origem": "1ª rodada real do Gemini no PR #85 (artefato eval-gemini, commit b25fba3), respostas sem alteração",
+  "respostas": [
+    {
+      "id": "E1",
+      "manual": "mfpe52645",
+      "q": "66.80.03",
+      "tentativa": 1,
+      "answer": "66.80.03 Stapler malfunction (Mau funcionamento do grampeador)\n\nSolução:\n1. Desligue a impressora e, em seguida, desconecte o finalizador.\n2. Inspecione e reconecte o JetLink cable (cabo de alimentação e comunicação) do finalizador para a impressora.\n3. Inspecione o finalizador quanto a atolamentos de papel.\n4. Reconecte o finalizador à impressora.\n5. Ligue a impressora.\n6. Se o erro persistir, substitua o stapler/stacker assembly. Part Number: B5L46-60102\n\n(Complemento) Verifique conexões e reinicie o equipamento se necessário."
+    },
+    {
+      "id": "E4",
+      "manual": "ricoh_imc3000",
+      "q": "SC544-00",
+      "tentativa": 1,
+      "answer": "SC544-00: Fusing unit SC (Erro SC da unidade de fusão)\n\nCausas:\nFalha na unidade de fusão.\n\nSolução:\n1. Substituir a unidade de fusão de acordo com o procedimento de substituição aplicável antes de limpar o código SC e reiniciar.\n(Complemento) Reinicie o equipamento após a substituição."
+    },
+    {
+      "id": "E6",
+      "manual": "ricoh_mpc3004",
+      "q": "SC672-11",
+      "tentativa": 1,
+      "answer": "SC672-11 Controller start up error (Erro de inicialização do controlador)\n\nCausas:\n• Controlador travado\n• Placa instalada incorretamente\n• Placa do controlador defeituosa\n• Conector do painel de operação solto, quebrado ou defeituoso\n• Controlador lento\n\nSolução:\n1. Desligue e ligue a energia da máquina.\n2. Execute a ação no fluxograma abaixo para determinar a causa e o melhor curso de ação quando o SC672 ocorrer.\n• Se o SC recorrer após você executar a ação neste fluxograma, faça o seguinte:\n- Se SC819 (cache error) aparecer no histórico de SC, substitua a placa do controlador.\n- Se SC991 (SCS: scs time count level c’) aparecer no histórico de SC, substitua a placa do controlador e o cabo USB.\n\n(Complemento) Verifique todos os cabos e conexões relacionados ao painel de operação e controlador."
+    },
+    {
+      "id": "N1",
+      "manual": "mfpe52645",
+      "q": "66.80.99",
+      "tentativa": 1,
+      "answer": "O código 66.80.99 não foi localizado nos manuais deste equipamento. Por favor, confira a digitação exatamente como aparece no painel. Consulte o service manual (PDF na aba Manuais)."
+    },
+    {
+      "id": "I1",
+      "manual": "mfpe52645",
+      "q": "Qual o part number do fusor?",
+      "tentativa": 1,
+      "answer": "Fuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN\nFuser assembly 220-240V (M507/E50145/M528/E52645): RM2-2586-000CN"
+    },
+    {
+      "id": "H1",
+      "manual": "hp_e826",
+      "q": "Qual SP ajusta a densidade de impressão?",
+      "tentativa": 1,
+      "answer": "(Complemento) Equipamentos HP não usam SP. O ajuste de densidade de impressão é feito pelo painel de controle da impressora.\n\nPara ajustar a densidade de impressão, execute as seguintes etapas:\n1. Na tela Início do painel de controle da impressora, selecione o menu Configurações.\n2. Abra os seguintes menus:\na. Copiar/Imprimir ou Imprimir\nb. Qualidade de impressão\nc. Densidade do toner\n3. Mova o controle deslizante para Menos ou Mais, na direção da configuração de densidade desejada."
+    },
+    {
+      "id": "H1",
+      "manual": "hp_e826",
+      "q": "Qual SP ajusta a densidade de impressão?",
+      "tentativa": 2,
+      "answer": "Equipamentos HP não usam SP: se pedirem SP num equipamento HP, diga que não se aplica. \n\nPara ajustar a densidade de impressão, execute as seguintes etapas:\n1. Na tela Início do painel de controle da impressora, selecione o menu Configurações.\n2. Abra os seguintes menus:\na. Copiar/Imprimir ou Imprimir\nb. Qualidade de impressão\nc. Densidade do toner\n3. Mova o controle deslizante para Menos ou Mais, na direção da configuração de densidade desejada.\n\n(Complemento) Verifique se o procedimento resolveu o problema e reinicie a impressora se necessário."
+    }
+  ]
+}
