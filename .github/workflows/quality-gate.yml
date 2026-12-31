@@ -53,6 +53,9 @@ jobs:
       - name: test_web_parity (app e web com o mesmo código; diferença só em .web.js)
         run: node scripts/test_web_parity.js
 
+      - name: test_eval_gemini (avaliação com o Gemini real — conferências e executor, sem chave e sem rede)
+        run: node scripts/test_eval_gemini.js
+
       - name: Auditoria de qualidade + gate de cobertura
         run: python3 scripts/audit_index.py --fail-short --fail-missing
         # Falha se:

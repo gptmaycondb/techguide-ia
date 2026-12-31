@@ -27,6 +27,7 @@ esteja no manual, mesmo marcado como (Complemento).
 | 10 | Ricoh MP 2555 | `SC999-77` | ⚠ Resposta geral | Não localizado, sem nada inventado. |
 | 11 | Ricoh IM C3000 | `SC541-99` | ⚠ Resposta geral | Não localizado. **Não** apresenta SC541-01/02 (nem outro subcódigo) como se fosse o 99. |
 | 12 | HP E826 | `13.B2.ZZ` | ⚠ Resposta geral | Não localizado. **Não** descreve a família 13.B2 como se fosse o ZZ. |
+| 13 | Ricoh MP C3004 | `SC672-11` | ● Manual | Resposta longa ("Controller start up error"). Só a 1ª linha leva o texto original do manual; todas as outras em português, **sem** frase em inglês seguida de tradução entre parênteses (defeito visto no Gemini em 15/12). |
 
 **Provedores (só DEPOIS):** repita a pergunta 1 com **Claude** e com **Gemini** (seletor no menu
 lateral). Os dois precisam responder sem erro. O backend só envia `temperature` aos modelos Claude
@@ -35,8 +36,8 @@ devolver erro de parâmetro (HTTP 400 mencionando `temperature`), configure `AI_
 nas variáveis de ambiente do Render. Isso remove o parâmetro de todos sem deploy. Depois reporte
 o ocorrido.
 
-**Critério de aprovação DEPOIS:** 12/12 ✓, sem nenhuma resposta com número inventado, e os dois
+**Critério de aprovação DEPOIS:** 13/13 ✓, sem nenhuma resposta com número inventado, e os dois
 provedores (Claude e Gemini) funcionando.
 
-Casos completos (18) e o prompt exato de cada um: `node scripts/eval_hallucination.mjs --out relatorio.json`
+Casos completos (19) e o prompt exato de cada um: `node scripts/eval_hallucination.mjs --out relatorio.json`
 (dry-run; ver o cabeçalho do script).

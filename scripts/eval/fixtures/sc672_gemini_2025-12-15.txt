@@ -1,0 +1,8 @@
+SC672-11 Controller start up error (Erro de inicialização do controlador)
+After the machine was powered on, communication between the controller and the operation panel was not established, or communication with controller was interrupted after a normal startup. (Após a máquina ser ligada, a comunicação entre o controlador e o painel de operação não foi estabelecida, ou a comunicação com o controlador foi interrompida após uma inicialização normal.)
+Causas:
+• Controller stalled (Controlador travado)
+• Board installed incorrectly (Placa instalada incorretamente)
+Solução:
+1. Turn the machine power OFF/ON. (Desligue e ligue a energia da máquina.)
+2. Do the action in the flowchart below to determine the cause and best course of action when SC672 occurs. (Execute a ação no fluxograma abaixo para determinar a causa e o melhor curso de ação quando o SC672 ocorrer.)

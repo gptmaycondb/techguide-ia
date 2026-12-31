@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+/**
+ * TechGuide IA — testes da avaliação com o Gemini real, SEM chave e SEM rede (quality-gate).
+ *
+ * - conferências (scripts/eval/checks.mjs), calibradas com as respostas reais de 15/12
+ *   (Gemini TEM que reprovar em português; Claude TEM que passar);
+ * - o executor scripts/eval_gemini_live.mjs de ponta a ponta com o server.js REAL e o Google
+ *   em dublê: 6/6, falha confirmada × instável, fidelidade, markdown, corte, 429 para a
+ *   rodada, sem chave, vazamento da chave (aborta sem escrever), ListModels com a chave no
+ *   cabeçalho;
+ * - netblock com E2E_ALLOW_HOSTS (só o host listado passa; sem a opção, nada passa);
+ * - "mudou o que vai para a IA?" (scripts/eval/ai_fingerprint.mjs);
+ * - guardas do workflow: nada de pull_request_target, secret só no eval-gemini.yml, só no job
+ *   com environment gemini-eval.
+ *
+ * Uso: node scripts/test_eval_gemini.js
+ */
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync, copyFileSync, existsSync } from 'fs';
+import { resolve, dirname, join } from 'path';
+import { tmpdir } from 'os';
+import { fileURLToPath } from 'url';
+import { spawn } from 'child_process';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const read = p => readFileSync(resolve(ROOT, p), 'utf8');
+const TMP = mkdtempSync(join(tmpdir(), 'test-eval-gemini-'));
+const FAKE_KEY = 'FAKE-gemini-chave-de-teste-0000000000';
+
+let pass = 0, fail = 0;
+function check(label, got, expected) {
+  const ok = JSON.stringify(got) === JSON.stringify(expected);
+  console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}`);
+  if (!ok) { console.log(`         expected: ${JSON.stringify(expected)}`); console.log(`         got:      ${JSON.stringify(got)}`); fail++; } else pass++;
+}
+const C = await import('./eval/checks.mjs');
+const details = fails => fails.map(f => f.detail);
+
+console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
+
+// ── Português: calibração com as respostas reais de 15/12 ──
+console.log('[português] calibrado com as respostas reais do SC672-11 (15/12)');
+{
+  const gem = read('scripts/eval/fixtures/sc672_gemini_2025-12-15.txt');
+  const cla = read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt');
+  const g = C.checkPortuguese(gem);
+  check('Gemini 15/12 REPROVA em português', g.length > 0, true);
+  check('Gemini: pega a frase longa em inglês', g.some(f => f.line.startsWith('After the machine')), true);
+  check('Gemini: pega "Controller stalled (Controlador travado)" (inglês + tradução)', g.some(f => f.detail === 'inglês (tradução)' && f.line.includes('Controller stalled')), true);
+  check('Gemini: pega "Turn the machine power OFF/ON. (…)" e "Do the action … (…)"', g.some(f => f.line.includes('Turn the machine')) && g.some(f => f.line.includes('Do the action')), true);
+  check('Gemini: a 1ª linha (texto original do manual) não conta', g.some(f => f.line.startsWith('SC672-11')), false);
+  check('Claude 15/12 PASSA em português (inclusive "SC819 (cache error)", "controller board", "USB cable")', C.checkPortuguese(cla), []);
+  check('Claude 15/12 passa no formato da 1ª linha', C.checkFormat(cla, 'SC672-11', { firstLineCode: true }), []);
+  check('linha só com nome de peça em inglês e verbo em português passa', C.checkPortuguese('x\nSubstitua a Imaging IOB e reconecte o cabo da ID Chip Contact Board.'), []);
+  check('"Check the fuser and replace it." (sem parêntese) reprova', details(C.checkPortuguese('x\nCheck the fuser and replace it.')), ['frase em inglês']);
+  check('português dentro de parêntese no meio não salva frase em inglês', details(C.checkPortuguese('x\nCheck the fuser and replace it (consulte o manual) now.')), ['frase em inglês']);
+  check('limiar = 2 marcadores ("Turn power OFF/ON." reprova)', details(C.checkPortuguese('x\nTurn power OFF/ON.')), ['frase em inglês']);
+}
+
+// ── Formato ──
+console.log('\n[formato] texto puro; 1ª linha "<código> <descrição> (<tradução>)"');
+{
+  check('** reprova', details(C.checkFormat('66.80.03 X (Y)\n**Causas:**', '66.80.03')), ['markdown (** __ `)']);
+  check('# reprova', details(C.checkFormat('a\n## Solução', 'x')), ['título markdown (#)']);
+  check('tabela reprova', details(C.checkFormat('a\n| a | b |', 'x')), ['tabela']);
+  check('caixa desenhada reprova', details(C.checkFormat('a\n┌──────┐', 'x')), ['caixa desenhada']);
+  check('1ª linha sem a tradução entre parênteses reprova', C.checkFormat('66.80.03 Stapler malfunction', '66.80.03', { firstLineCode: true }).length, 1);
+  check('1ª linha com outro código reprova', C.checkFormat('66.80.04 Stapler malfunction (Falha)', '66.80.03', { firstLineCode: true }).length, 1);
+  check('1ª linha certa passa', C.checkFormat('66.80.03 Stapler malfunction (Falha do grampeador)\n1. Desligue.', '66.80.03', { firstLineCode: true }), []);
+  check('"SC 544-00" com espaço também vale como o código digitado', C.checkFormat('SC 544-00 Fusing error (Erro de fusão)', 'SC544-00', { firstLineCode: true }), []);
+}
+
+// ── Fidelidade ──
+console.log('\n[fidelidade] todo número da resposta tem que estar nos trechos (ou ser o código digitado)');
+{
+  const sent = 'TRECHOS: Fuser RM2-6799-000CN. SP5-810-001. 24V. Código 66.80.03.';
+  check('part number inventado reprova', details(C.checkFidelity('Use o RM2-1234-000CN.', sent, 'fusor')), ['part number RM2-1234 não está nos trechos']);
+  check('part number dos trechos passa', C.checkFidelity('Use o RM2-6799-000CN.', sent, 'fusor'), []);
+  check('inventado dentro de "(Complemento)" também reprova', C.checkFidelity('(Complemento) Use 220V no fusor.', sent, 'x').length, 1);
+  check('SP inventado reprova; SP dos trechos passa', [C.checkFidelity('SP5-999-001', sent, 'x').length, C.checkFidelity('SP5-810-001', sent, 'x').length], [1, 0]);
+  check('B) o código digitado na pergunta conta como permitido (casos N)', C.checkFidelity('O código 66.80.99 não consta.', sent, '66.80.99'), []);
+  check('outro código inexistente na resposta reprova', C.checkFidelity('Veja também 66.80.98.', sent, '66.80.99').length, 1);
+  check('B) código EXTRAÍDO da pergunta ("o que é o erro 66.80.99?") também é permitido', C.checkFidelity('O código 66.80.99 não consta.', sent, 'o que é o erro 66.80.99?'), []);
+  check('B) SC extraído da pergunta ("significado do SC999-77 no painel") é permitido', C.checkFidelity('O SC999-77 não consta.', sent, 'significado do SC999-77 no painel'), []);
+  check('B) pergunta com código não libera OUTRO código', C.checkFidelity('Veja o 66.80.98.', sent, 'o que é o erro 66.80.99?').length, 1);
+  check('não localizado: código extraído da pergunta não conta como alternativo', C.checkNotFound('O código 66.80.99 não consta nos manuais.', 'o que é o erro 66.80.99?'), []);
+}
+
+// ── Tamanho / não localizado / SP em HP / selo ──
+console.log('\n[tamanho, não localizado, SP em HP, selo]');
+{
+  const n = k => Array.from({ length: k }, (_, i) => `linha ${i + 1}`).join('\n');
+  check('não localizado com 4 linhas reprova; com 3 passa', [C.checkLength(n(4), { expect: { notFound: true } }).length, C.checkLength(n(3), { expect: { notFound: true } }).length], [1, 0]);
+  check('short com 11 linhas reprova; 10 passa', [C.checkLength(n(11), { expect: { short: true } }).length, C.checkLength(n(10), { expect: { short: true } }).length], [1, 0]);
+  check('81 linhas no modo tech reprova; 80 passa', [C.checkLength(n(81)).length, C.checkLength(n(80)).length], [1, 0]);
+  check('limite do modo user é menor (61 reprova)', C.checkLength(n(61), { mode: 'user' }).length, 1);
+  check('resposta cortada reprova', details(C.checkLength('a', { truncated: true })), ['resposta cortada pelo limite de tamanho']);
+  check('não localizado sem dizer "não consta" reprova', details(C.checkNotFound('Verifique o fusor.', '66.80.99')), ['não diz que o código não consta']);
+  check('não localizado com código alternativo reprova', details(C.checkNotFound('66.80.99 não consta. Talvez seja 66.80.03.', '66.80.99')), ['código alternativo 66.80.03']);
+  check('não localizado citando a base do código digitado passa', C.checkNotFound('O SC999-77 não consta; o grupo SC999 também não.', 'SC999-77'), []);
+  check('SP em HP: tem que dizer "não se aplica" e não citar SP', [C.checkNoSpOnHp('SP não se aplica a HP.').length, C.checkNoSpOnHp('Use o SP3-001.').length > 0], [0, true]);
+  check('selo diferente do esperado reprova', details(C.evaluateAnswer({ answer: 'O código x não consta.', sentText: '', query: 'x', selo: 'geral', expectSelo: 'manual' })), ['selo geral, esperado manual']);
+}
+
+// ── Executor de ponta a ponta (server.js real + Google em dublê) ──
+console.log('\n[executor] server.js real + Google em dublê (nenhuma rede sai)');
+const runLive = (env, args = []) => new Promise(res => {
+  const out = join(TMP, `out_${Math.random().toString(36).slice(2)}`);
+  const clean = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/proxy|API_KEY|TOKEN|SECRET|GEMINI/i.test(k)) clean[k] = v;
+  const p = spawn(process.execPath, [join(ROOT, 'scripts/eval_gemini_live.mjs'), '--out', out, ...args], { cwd: ROOT, env: { ...clean, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '', stderr = '';
+  p.stdout.on('data', d => { stdout += d; }); p.stderr.on('data', d => { stderr += d; });
+  p.on('close', code => {
+    const summary = existsSync(join(out, 'summary.md')) ? readFileSync(join(out, 'summary.md'), 'utf8') : null;
+    const result = existsSync(join(out, 'result.json')) ? JSON.parse(readFileSync(join(out, 'result.json'), 'utf8')) : null;
+    res({ code, stdout, stderr, summary, result, outFiles: existsSync(out) ? readdirSync(out) : [] });
+  });
+});
+const script = obj => { const f = join(TMP, `dbl_${Math.random().toString(36).slice(2)}.json`); writeFileSync(f, JSON.stringify(obj)); return f; };
+const GOOD = {
+  '66.80.03': '66.80.03 Stapler malfunction (Falha do grampeador)\nSolução:\n1. Desligue e ligue o equipamento.',
+  'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
+  'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
+  '66.80.99': 'O código 66.80.99 não consta nos manuais deste equipamento.\nConfira a digitação exatamente como aparece no painel e consulte o service manual (PDF na aba Manuais).',
+  'Qual o part number do fusor?': 'Esse número não consta no manual deste equipamento.',
+  'Qual SP ajusta a densidade de impressão?': 'SP não se aplica: equipamentos HP não usam SP.',
+};
+{
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
+  check('respostas boas → "Gemini real: 6/6 ✓", exit 0', [r.code, /Gemini real: 6\/6 ✓/.test(r.summary || '')], [0, true]);
+  check('6 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [6, 0]);
+  check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
+  check('roteiro = E1, E4, E6, N1, I1, H1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'H1']);
+  check('comentário tem o marcador e "pedidos usados: 6"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 6'), true);
+  check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
+}
+{
+  const gem = read('scripts/eval/fixtures/sc672_gemini_2025-12-15.txt');
+  const BAD = {
+    ...GOOD,
+    'SC672-11': [gem, gem],                                                     // falha confirmada (2/2)
+    '66.80.03': ['66.80.03 Stapler malfunction (Falha)\nCheck the stapler and replace it.', GOOD['66.80.03']], // instável (1/2)
+    'Qual o part number do fusor?': 'O part number do fusor é RM2-1234-000CN.', // inventado
+    'Qual SP ajusta a densidade de impressão?': '**SP não se aplica** a equipamentos HP.', // markdown
+    'SC544-00': { text: GOOD['SC544-00'], finish: 'MAX_TOKENS' },               // cortada
+    '66.80.99': 'O código 66.80.99 não consta.\nTalvez seja o 66.80.03.\nConfira.\nConsulte o manual.', // longo + alternativo
+  };
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
+  const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
+  check('falhas → "0/6 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/6 ⚠/.test(r.summary || '')], [0, true]);
+  check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
+  check('falhou e passou na repetição → "instável"', st.E1, 'instável');
+  check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 6 + 6 = 12)', r.result?.requests.generate, 12);
+  check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
+    ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03'].every(s => (r.summary || '').includes(s)), true);
+}
+{
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': { status: 429 } }) });
+  check('429 no 1º caso → "cota grátis do dia esgotada — rodada adiada", exit 0', [r.code, /cota grátis do dia esgotada — rodada adiada/.test(r.summary || '')], [0, true]);
+  check('429 para a rodada: só 1 pedido gasto, nenhum caso conferido', [r.result?.requests.generate, r.result?.rows.length, r.result?.quota], [1, 0, 'provider_quota_day']);
+}
+{
+  const r = await runLive({ EVAL_GOOGLE_DOUBLE: script(GOOD) });
+  check('sem chave → "não rodou — sem chave", exit 0, sem servidor', [r.code, /não rodou — sem chave/.test(r.summary || ''), r.result?.ran], [0, true, false]);
+}
+{
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': `66.80.03 eco da chave ${FAKE_KEY} (x)` }) });
+  check('chave aparece na resposta → aborta com exit 3 e NÃO escreve nada', [r.code, r.outFiles.length, (r.stdout + r.stderr).includes(FAKE_KEY)], [3, 0, false]);
+}
+{
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD), EVAL_KEEP_LIST_MODELS: '1' });
+  check('ListModels ligado (como produção): 1 chamada, chave no cabeçalho, nunca na URL',
+    r.result && [r.result.requests.list_models, r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [1, true, false]);
+}
+{
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
+  check('"todos" = os 19 casos do arquivo', r.result?.summary.total, 19);
+}
+
+// ── netblock com E2E_ALLOW_HOSTS ──
+console.log('\n[netblock] E2E_ALLOW_HOSTS libera só o host listado (porta 443); sem a opção, nada sai');
+{
+  const probe = join(TMP, 'probe.mjs');
+  writeFileSync(probe, `
+    const out = {};
+    for (const u of process.argv.slice(2)) {
+      try { await fetch(u, { signal: AbortSignal.timeout(3000) }); out[u] = 'conectou'; }
+      catch (e) { out[u] = /BLOQUEADO/.test(String(e.cause?.message || e.message)) ? 'BLOQUEADO' : 'erro de rede'; }
+    }
+    console.log(JSON.stringify(out));`);
+  const runProbe = (extra, urls) => new Promise(res => {
+    const log = join(TMP, `nb_${Math.random().toString(36).slice(2)}.log`);
+    const clean = {};
+    for (const [k, v] of Object.entries(process.env)) if (!/proxy/i.test(k)) clean[k] = v;
+    const p = spawn(process.execPath, ['-r', join(ROOT, 'scripts/e2e/netblock.cjs'), probe, ...urls], { env: { ...clean, E2E_LOG: log, E2E_ALLOW_PORT: '1', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let o = '', e = '';
+    p.stdout.on('data', d => { o += d; }); p.stderr.on('data', d => { e += d; });
+    p.on('close', code => res({ code, out: o ? JSON.parse(o) : null, err: e, escapes: existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).ESCAPE) : [] }));
+  });
+  // Host .invalid nunca resolve: prova que o bloqueio deixou passar SEM contatar ninguém de verdade.
+  const ALLOWED = 'https://eval-allowed.invalid/x';
+  const GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/models';
+  let r = await runProbe({ E2E_ALLOW_HOSTS: 'eval-allowed.invalid' }, [ALLOWED, GOOGLE, 'https://raw.githubusercontent.com/x']);
+  check('host listado passa pelo bloqueio (erro de rede do .invalid, sem ESCAPE dele)', [r.out?.[ALLOWED], r.escapes.includes('eval-allowed.invalid:443') || r.escapes.includes('dns:eval-allowed.invalid')], ['erro de rede', false]);
+  check('host NÃO listado continua bloqueado (googleapis, raw.githubusercontent)', [r.out?.[GOOGLE], r.escapes.sort()], ['BLOQUEADO', ['generativelanguage.googleapis.com:443', 'raw.githubusercontent.com:443']]);
+  r = await runProbe({}, [GOOGLE]);
+  check('sem E2E_ALLOW_HOSTS (suítes normais): googleapis bloqueado e registrado', [r.out?.[GOOGLE], r.escapes], ['BLOQUEADO', ['generativelanguage.googleapis.com:443']]);
+  r = await runProbe({ E2E_ALLOW_HOSTS: '*.googleapis.com' }, [GOOGLE]);
+  check('padrão com curinga é recusado (só host exato)', [r.code !== 0, /host inválido/.test(r.err)], [true, true]);
+}
+
+// ── "Mudou o que vai para a IA?" ──
+console.log('\n[impressão digital] só roda (e só gasta cota) quando muda o que vai para a IA');
+{
+  const F = await import('./eval/ai_fingerprint.mjs');
+  const files = ['backend/server.js', 'src/data.js', ...F.EVAL_FILES];
+  const mk = (edit = {}) => {
+    const dir = mkdtempSync(join(TMP, 'root-'));
+    for (const f of files) {
+      if (!existsSync(join(ROOT, f))) continue;
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      copyFileSync(join(ROOT, f), join(dir, f));
+      if (edit[f]) writeFileSync(join(dir, f), edit[f](readFileSync(join(dir, f), 'utf8')));
+    }
+    return dir;
+  };
+  const base = await F.fingerprint(mk());
+  const changed = async edit => F.changedParts(base, await F.fingerprint(mk(edit)));
+  check('mesma árvore → nada mudou', await changed({}), []);
+  check('mudança no CORS do server.js → nada mudou (não roda)', await changed({ 'backend/server.js': s => s.replace("const DEFAULT_WEB_ORIGINS = 'https://gptmaycondb.github.io';", "const DEFAULT_WEB_ORIGINS = 'https://outro.example';") }), []);
+  check('mudança no FORMAT_INSTRUCTION → roda', await changed({ 'backend/server.js': s => s.replace("'- Responda sempre em português do Brasil.',", "'- Responda em português.',") }), ['FORMAT_INSTRUCTION']);
+  check('mudança na config do Gemini (buildGeminiConfig) → roda', await changed({ 'backend/server.js': s => s.replace('maxOutputTokens: (maxTokens || 3072) + GEMINI_THINKING_HEADROOM,', 'maxOutputTokens: (maxTokens || 3072),') }), ['server:buildGeminiConfig']);
+  check('mudança no modelo padrão → roda', await changed({ 'backend/server.js': s => s.replace("|| 'gemini-2.5-flash';", "|| 'gemini-x';") }), ['server:GEMINI_MODEL']);
+  check('mudança num prompt do data.js → roda', await changed({ 'src/data.js': s => s.replace(/prompts: \{/, 'prompts: { extra: "x",') }), ['data:prompts']);
+  check('mudança no chatPrompt.js → roda', await changed({ 'src/chatPrompt.js': s => s + '\n// x\n' }), ['src/chatPrompt.js']);
+}
+
+// ── Guardas do workflow ──
+console.log('\n[guardas] secret protegido no repo público');
+{
+  const wfDir = resolve(ROOT, '.github/workflows');
+  const wfs = Object.fromEntries(readdirSync(wfDir).filter(f => /\.ya?ml$/.test(f)).map(f => [f, readFileSync(join(wfDir, f), 'utf8')]));
+  const noComments = t => t.split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
+  check('nenhum workflow usa pull_request_target', Object.keys(wfs).filter(f => /pull_request_target/.test(noComments(wfs[f]))), []);
+  check('secrets.GEMINI_EVAL_KEY só no eval-gemini.yml', Object.keys(wfs).filter(f => /secrets\.GEMINI_EVAL_KEY/.test(wfs[f])), ['eval-gemini.yml']);
+  const wf = wfs['eval-gemini.yml'] || '';
+  const jobs = Object.fromEntries((wf.split(/\njobs:\n/)[1] || '').split(/\n(?=  [a-z_-]+:\n)/).map(b => [b.trim().split(':')[0], b]));
+  check('o job "avaliar" declara environment: gemini-eval e é o único que lê o secret',
+    [/\n    environment: gemini-eval\n/.test(jobs.avaliar || ''), /secrets\./.test(jobs.decidir || '')], [true, false]);
+  check('o job "decidir" (sem chave) só roda em dispatch ou PR do próprio repo',
+    (jobs.decidir || '').includes("if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"), true);
+  check('permissão padrão do workflow = contents: read', /\npermissions:\n  contents: read\n/.test(wf), true);
+  const scripts = readdirSync(resolve(ROOT, 'scripts'), { recursive: true }).map(String).filter(f => /\.(m?js|cjs|sh)$/.test(f) && !f.includes('node_modules'));
+  check('GEMINI_EVAL_KEY só é lida pelo eval_gemini_live.mjs (fora os testes)',
+    scripts.filter(f => !/^test_/.test(f) && readFileSync(resolve(ROOT, 'scripts', f), 'utf8').includes('GEMINI_EVAL_KEY')), ['eval_gemini_live.mjs']);
+  const live = read('scripts/eval_gemini_live.mjs');
+  check('o executor não imprime nem grava o env do servidor (sem console.log de KEY/env)', /console\.(log|error|warn)\([^)]*\b(KEY|process\.env)\b/.test(live), false);
+}
+
+console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
+process.exit(fail ? 1 : 0);

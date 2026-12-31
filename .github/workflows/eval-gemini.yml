@@ -1,0 +1,135 @@
+name: Avaliação Gemini real
+
+# Avalia a QUALIDADE das respostas reais do Gemini (português, formato, fidelidade aos trechos,
+# tamanho, "não localizado") com o prompt montado pelo código da branch. É AVISO: não bloqueia
+# o merge (não é check obrigatório). Ver AGENTS.md → "11. Avaliação com o Gemini real".
+#
+# Segurança:
+# - A chave fica SÓ no environment "gemini-eval" (secret GEMINI_EVAL_KEY); só o job "avaliar",
+#   que declara esse environment, a recebe. Nunca pull_request_target: PR de fork e do
+#   Dependabot não recebem secrets — o job encerra com "sem chave — não rodou".
+# - O servidor roda com bloqueio de rede que só libera generativelanguage.googleapis.com.
+# - O 1º job NÃO tem chave: se nada do que vai para a IA mudou, não roda (não gasta cota).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/server.js'
+      - 'src/data.js'
+      - 'src/chatPrompt.js'
+      - 'scripts/eval/**'
+      - 'scripts/eval_gemini_live.mjs'
+      - 'scripts/hallucination_cases.json'
+      - 'scripts/e2e/doubles-eval.cjs'
+      - '.github/workflows/eval-gemini.yml'
+  workflow_dispatch:
+    inputs:
+      conjunto:
+        description: 'roteiro (6 perguntas) ou todos (19)'
+        type: choice
+        options: [roteiro, todos]
+        default: roteiro
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-gemini-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decidir:
+    # PR de fork: não roda (nem sem chave), para não comentar com token de fork.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      run: ${{ steps.fp.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Mudou o que vai para a IA? (sem chave)
+        id: fp
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git worktree add ../base "$BASE_SHA"
+          node scripts/eval/ai_fingerprint.mjs --root . > fp_head.json
+          node scripts/eval/ai_fingerprint.mjs --root ../base > fp_base.json
+          node -e "
+            const fs = require('fs');
+            const a = JSON.parse(fs.readFileSync('fp_base.json')), b = JSON.parse(fs.readFileSync('fp_head.json'));
+            const ch = Object.keys({ ...a.parts, ...b.parts }).filter(k => a.parts[k] !== b.parts[k]);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'run=' + (ch.length ? 'true' : 'false') + '\n');
+            console.log(ch.length ? 'Mudou: ' + ch.join(', ') : 'Nada do que vai para a IA mudou.');
+          "
+
+      - name: Comentar "não rodou" no PR
+        if: steps.fp.outputs.run == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          printf '%s\n### Gemini real: não rodou — sem mudança no que vai para a IA\nNada no FORMAT_INSTRUCTION, na config do Gemini, nos prompts do data.js, no chatPrompt.js ou no avaliador mudou. Nenhum pedido da cota foi gasto.\n' '<!-- eval-gemini -->' > summary.md
+          bash scripts/eval/post_comment.sh summary.md
+
+  avaliar:
+    needs: decidir
+    if: needs.decidir.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    environment: gemini-eval
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install backend dependencies
+        run: cd backend && npm ci
+
+      - name: Rodar a avaliação (Gemini real)
+        env:
+          GEMINI_EVAL_KEY: ${{ secrets.GEMINI_EVAL_KEY }}
+          CONJUNTO: ${{ inputs.conjunto || 'roteiro' }}
+        run: node scripts/eval_gemini_live.mjs --set "$CONJUNTO" --out eval-out
+
+      - name: Resumo da rodada
+        if: always() && hashFiles('eval-out/summary.md') != ''
+        run: cat eval-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Artefato com os detalhes
+        if: always() && hashFiles('eval-out/result.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gemini
+          path: eval-out/
+          retention-days: 14
+
+      - name: Comentar no PR
+        if: always() && github.event_name == 'pull_request' && hashFiles('eval-out/summary.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bash scripts/eval/post_comment.sh eval-out/summary.md
