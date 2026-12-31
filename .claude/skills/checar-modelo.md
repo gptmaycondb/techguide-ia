@@ -43,17 +43,7 @@ for KEY in <searchKeys do modelo>; do
 done
 ```
 
-### 4. Verificar dicas do modelo em tips.js
-
-```bash
-grep -n "model: '$MODEL_ID'" src/tips.js
-```
-
-Checar se:
-- Há pelo menos 3 dicas específicas do modelo
-- Nenhuma dica genérica da marca menciona este modelo sem `model:` definido
-
-### 5. Verificar BRAND_GROUPS em data.js
+### 4. Verificar BRAND_GROUPS em data.js
 
 ```bash
 grep -A5 "id: '${MODEL_ID}_group'" src/data.js
@@ -67,7 +57,6 @@ grep -A5 "id: '${MODEL_ID}_group'" src/data.js
 data.js         ✅ id, brand, indexKey, searchKeys presentes
 search.js       ✅ MANUAL_INDEX_MAP contém todas as chaves
 search_index    ✅ e62655_guia: 160 chunks | e62655_service: 1094 chunks
-tips.js         ✅ 8 dicas específicas (model: 'mfpe62655')
 BRAND_GROUPS    ✅ entry encontrada com url preenchida
 
 RESULTADO: ✅ modelo consistente

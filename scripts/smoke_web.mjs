@@ -15,6 +15,9 @@
  *   (2001 pedaços) termina, com renderizações agrupadas (batchedUpdates do react-dom);
  * - CORS com o código final: o site lê o backend; o backend com outra origem é recusado;
  * - Manuais: "↗ Abrir no Drive" abre a página do arquivo no Drive;
+ * - tutorial: aparece na 1ª vez; ✕ fecha com 1 toque (computador e 390 px, inclusive depois de a
+ *   janela mudar de tamanho); recarregar e novo login não reabrem; "Ver tutorial" no menu reabre;
+ *   assistente só dentro do tutorial; nenhuma dica no site nem no bundle;
  * - largura máxima ~820 px centralizada; nenhum erro de página; nenhuma saída de rede (ESCAPE).
  *
  * O endereço do backend no bundle (manuais-hp.onrender.com) é trocado SÓ NA CÓPIA de teste
@@ -69,6 +72,9 @@ const indexHtml = readFileSync(join(SITE, 'index.html'), 'utf8');
 t('index.html: noindex, viewport-fit=cover, manifest e script sob /techguide-ia/',
   indexHtml.includes('<meta name="robots" content="noindex, nofollow" />') && indexHtml.includes('viewport-fit=cover')
   && indexHtml.includes('rel="manifest"') && /src="\/techguide-ia\/_expo\/static\/js\/web\/AppEntry-[0-9a-f]+\.js"/.test(indexHtml));
+const bundleText = readdirSync(jsDir).map(f => readFileSync(join(jsDir, f), 'utf8')).join('\n');
+t('bundle sem dicas: sem "Dica N de M", "ver dicas do equipamento", "arraste para fechar" nem textos do tips.js',
+  !/ver dicas do equipamento|arraste para fechar|Toque para reabrir|ASSISTANT_TIPS|cardHeaderIcon/.test(bundleText) && !bundleText.includes('Dica ') && bundleText.includes('Ver tutorial'));
 t('robots.txt com "Disallow: /"', existsSync(join(SITE, 'robots.txt')) && /Disallow: \//.test(readFileSync(join(SITE, 'robots.txt'), 'utf8')));
 
 // ── Servidor estático (como o GitHub Pages: tudo sob /techguide-ia/) ──
@@ -134,7 +140,7 @@ await ctx.addInitScript(() => {
   };
   try { if (!localStorage.getItem('tg_provider')) localStorage.setItem('tg_provider', 'gemini'); } catch {}
 });
-await ctx.route('**/*', async route => {
+const smokeRoute = async route => {
   const req = route.request();
   const u = new URL(req.url());
   if (u.hostname === '127.0.0.1') return route.continue();
@@ -144,7 +150,8 @@ await ctx.route('**/*', async route => {
   if (u.host === 'drive.google.com') { driveOpened.push(u.href); return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Drive (dublê)</title>' }); }
   external.push(`${req.method()} ${u.host}${u.pathname}`);
   return route.abort();
-});
+};
+await ctx.route("**/*", smokeRoute);
 const page = await ctx.newPage();
 const watch = p => {
   p.on('pageerror', e => pageErrors.push(String(e.message).slice(0, 300)));
@@ -162,8 +169,17 @@ const storage = p => p.evaluate(() => {
 });
 const hasPassword = st => JSON.stringify(st).includes(PASSWORD);
 const authKeys = o => Object.keys(o).filter(k => k.startsWith('tg_secure:auth_'));
-async function skipOnboarding(p) {
-  for (let i = 0; i < 20; i++) { const b = p.getByText('Pular', { exact: true }); if (await b.count()) { await b.first().click(); await sleep(300); } else break; }
+const tourOn = async p => (await p.getByLabel('Fechar tutorial').count()) > 0;
+// O assistente (imagem) só pode existir com o tutorial aberto.
+const assistantOn = p => p.evaluate(() => [...document.querySelectorAll('img')].some(i => i.src.includes('assistant') && i.getBoundingClientRect().width > 40));
+const outsideWindow = p => p.evaluate(() => {
+  // Nada do app pode ficar fora da janela (o cartão do tour ficava cortado à direita).
+  let n = 0;
+  for (const el of document.querySelectorAll('#root *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > window.innerWidth + 1 || r.bottom > window.innerHeight + 1 || r.left < -1)) n++; }
+  return n;
+});
+async function chooseHp(p) {
+  if (await p.getByText('HP', { exact: true }).count() && !(await p.getByPlaceholder('Pesquise no manual...').count())) { await p.getByText('HP', { exact: true }).first().click(); await sleep(1200); }
 }
 async function doLogin(p, keep) {
   await p.getByPlaceholder('seu@email.com').fill(EMAIL);
@@ -172,7 +188,6 @@ async function doLogin(p, keep) {
   await p.getByText('Entrar →').click();
   for (let i = 0; i < 100 && await isLoginScreen(p); i++) await sleep(100);
   await sleep(800);
-  await skipOnboarding(p);
 }
 
 try {
@@ -199,18 +214,19 @@ try {
   // ── Chat: 66.80.03 + resposta longa ──
   console.log('\n[chat] streaming, selo "● Manual", resposta longa com renderizações agrupadas, CORS');
   await page.getByText('HP', { exact: true }).first().click(); await sleep(1200);
-  const tourVisible = (await page.getByText('Pular', { exact: true }).count()) > 0;
+  const tourVisible = await tourOn(page);
   await shot(page, '1a_tour');
-  const outside = await page.evaluate(() => {
-    // Nada do app pode ficar fora da janela (o cartão do tour ficava cortado à direita).
-    let n = 0;
-    for (const el of document.querySelectorAll('#root *')) { const r = el.getBoundingClientRect(); if (r.width && r.right > window.innerWidth + 1) n++; }
-    return n;
-  });
-  t('tour de boas-vindas aparece e nenhum elemento do app fica fora da janela', tourVisible && outside === 0, `tour=${tourVisible} fora=${outside}`);
-  await skipOnboarding(page);
+  const outside = await outsideWindow(page);
+  t('tutorial aparece na 1ª vez, com o assistente, e nada fica fora da janela', tourVisible && await assistantOn(page) && outside === 0, `tour=${tourVisible} fora=${outside}`);
+  await page.getByLabel('Fechar tutorial').click(); await sleep(600);
+  t('✕ fecha o tutorial com 1 clique (e o assistente some junto)', !(await tourOn(page)) && !(await assistantOn(page)));
+  st = await storage(page);
+  t('fechar grava o visto com HASH do e-mail na chave (tg_onboarding_done_h_<hash>), sem a chave com o e-mail',
+    Object.entries(st.local).some(([k, v]) => /^tg_onboarding_done_h_[0-9a-f]{32}$/.test(k) && v === '1') && !(`tg_onboarding_done_${EMAIL}` in st.local), JSON.stringify(Object.keys(st.local)));
+  await page.reload({ waitUntil: 'load' }); await waitLoginOrApp(page); await sleep(800); await chooseHp(page); await sleep(800);
+  t('recarregar não reabre o tutorial nem mostra o assistente', !(await isLoginScreen(page)) && !(await tourOn(page)) && !(await assistantOn(page)));
   // Com 1 modelo HP lembrado, o app já abre o E52645; senão, escolhe na lista.
-  if (!(await page.getByPlaceholder('Pesquise no manual...').count())) { await page.getByText('E52645', { exact: false }).first().click({ timeout: 8000 }); await sleep(1200); await skipOnboarding(page); }
+  if (!(await page.getByPlaceholder('Pesquise no manual...').count())) { await page.getByText('E52645', { exact: false }).first().click({ timeout: 8000 }); await sleep(1200); }
   await shot(page, '1b_e52645');
   const input = page.getByPlaceholder('Pesquise no manual...');
   const send = async q => { await input.fill(q); await input.press('Enter'); await sleep(200); if (await input.inputValue()) await page.getByText('▶').last().click(); };
@@ -267,29 +283,81 @@ try {
   await page.getByText('Consulta', { exact: true }).last().click().catch(() => {}); await sleep(500);
   await page.getByText('☰').first().click(); await sleep(600);
   t('menu lateral sem "Desbloqueio por biometria" (biometria indisponível na web)', (await page.getByText('Desbloqueio por biometria').count()) === 0);
+  const menuText = await page.innerText('body');
+  t('menu: botão "Ver tutorial" no lugar do antigo "Assistente · arraste para fechar"', menuText.includes('Ver tutorial') && !/arraste para fechar|Toque para reabrir/.test(menuText));
   const ver = await page.getByText(/^Versão \d+\.\d+\.\d+ · /).first().innerText().catch(() => '');
   t(`menu mostra a versão ("${ver}")`, new RegExp(`^Versão ${process.env.SMOKE_EXPECT_VERSION || '\\d+\\.\\d+\\.\\d+ · (local|[0-9a-f]{7})'}$`).test(ver), ver);
   await shot(page, '3b_menu');
+  t('nenhuma dica na tela (nem "Dica N de M", nem "ver dicas")', !/Dica \d+ de \d+|ver dicas|💡/.test(await page.innerText('body')) && !(await assistantOn(page)));
+  await page.getByText('Ver tutorial', { exact: true }).click(); await sleep(1200);
+  t('"Ver tutorial" fecha o menu e reabre o tutorial (boas-vindas)', await tourOn(page) && (await page.innerText('body')).includes('Boas-vindas') && (await page.getByText('Sair', { exact: true }).count()) === 0);
+  const steps = [];
+  for (let i = 0; i < 8 && await tourOn(page); i++) {
+    steps.push((await page.innerText('body')).match(/Boas-vindas|Passo \d de \d/)?.[0]);
+    const nx = page.getByText(/^(Próximo|Concluir)$/);
+    if (!(await nx.count())) break;
+    await nx.first().click(); await sleep(700);
+  }
+  t(`tutorial completo: ${steps.join(' → ')}; "Concluir" fecha`, steps.length === 6 && steps[5] === 'Passo 5 de 5' && !(await tourOn(page)) && !(await assistantOn(page)), steps.join(','));
+  await page.getByText('☰').first().click(); await sleep(600);
+  await page.getByText('Ver tutorial', { exact: true }).click(); await sleep(1000);
+  await page.getByText('Pular', { exact: true }).click(); await sleep(600);
+  t('"Pular" também fecha com 1 clique', !(await tourOn(page)) && !(await assistantOn(page)));
+  await page.getByText('☰').first().click(); await sleep(600);
   await page.getByText('Sair', { exact: true }).first().click(); await sleep(1000);
   st = await storage(page);
   t('Sair volta ao login e apaga a sessão dos dois armazenamentos', await isLoginScreen(page) && authKeys(st.local).length === 0 && authKeys(st.session).length === 0);
+  const leaks = [...Object.entries(st.local), ...Object.entries(st.session)].filter(([k, v]) => `${k} ${v}`.toLowerCase().includes(EMAIL.toLowerCase()));
+  t('depois de sair (sem "Manter conectado"): nenhum e-mail em nenhuma chave ou valor do armazenamento', leaks.length === 0, leaks.map(([k]) => k).join(', '));
   await doLogin(page, true);
   st = await storage(page);
   t('marcado: tokens no localStorage (nada de auth no sessionStorage)', authKeys(st.local).includes('tg_secure:auth_idToken') && authKeys(st.session).length === 0);
   t('marcado: e-mail recente guardado; senha em nenhum armazenamento', String(st.local.recent_emails || '').includes(EMAIL) && !hasPassword(st));
+  await chooseHp(page); await sleep(600);
+  t('novo login do mesmo usuário não reabre o tutorial', !(await isLoginScreen(page)) && !(await tourOn(page)) && !(await assistantOn(page)));
   const tab3 = await ctx.newPage(); await tab3.goto(URL_SITE, { waitUntil: 'load' }); await waitLoginOrApp(tab3); await sleep(500);
   t('marcado: aba nova continua conectada', !(await isLoginScreen(tab3)));
   await tab3.close();
 
+  // ── Migração: a 1ª versão do site gravou tg_onboarding_done_<email> ──
+  console.log('\n[tutorial] chave antiga com o e-mail: vira hash, sem mostrar o tutorial de novo');
+  const mig = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  await mig.route('**/*', smokeRoute);
+  await mig.addInitScript(e => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(`tg_onboarding_done_${e}`, '1'); sessionStorage.setItem('seeded', '1'); } }, EMAIL);
+  const mp = await mig.newPage(); watch(mp);
+  await mp.goto(URL_SITE, { waitUntil: 'load' }); await waitLoginOrApp(mp);
+  await doLogin(mp, false); await chooseHp(mp); await sleep(600);
+  const migSt = await storage(mp);
+  t('quem já viu na 1ª versão do site não vê de novo; a chave com o e-mail é apagada e vira hash',
+    !(await tourOn(mp)) && !(`tg_onboarding_done_${EMAIL}` in migSt.local) && Object.keys(migSt.local).some(k => /^tg_onboarding_done_h_[0-9a-f]{32}$/.test(k)), JSON.stringify(Object.keys(migSt.local)));
+  await mig.close();
+
   // ── Celular (390×844): sem moldura, sem rolagem lateral ──
   console.log('\n[celular] 390×844: tela de login inteira, sem rolagem lateral');
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await phone.route('**/*', r => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort()));
+  await phone.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return route.continue();
+    const json = obj => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(obj) });
+    if (u.host === 'identitytoolkit.googleapis.com') return json({ idToken: 'tok-smoke', refreshToken: 'ref-smoke', email: EMAIL, expiresIn: '3600' });
+    if (u.host === 'securetoken.googleapis.com') return json({ id_token: 'tok-smoke', refresh_token: 'ref-smoke', expires_in: '3600' });
+    external.push(`celular ${u.host}${u.pathname}`); return route.abort();
+  });
   const pp = await phone.newPage(); watch(pp);
   await pp.goto(URL_SITE, { waitUntil: 'load' }); await waitLoginOrApp(pp);
   const dims = await pp.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
   t(`celular: login aparece e não há rolagem lateral (${dims.sw}px ≤ ${dims.iw}px)`, await isLoginScreen(pp) && dims.sw <= dims.iw, JSON.stringify(dims));
   await shot(pp, '4_celular_login');
+  await doLogin(pp, false); await chooseHp(pp);
+  const phoneOut = await outsideWindow(pp);
+  t(`celular: tutorial aparece na 1ª vez, dentro da janela (${phoneOut} fora)`, await tourOn(pp) && phoneOut === 0);
+  await shot(pp, '4a_celular_tutorial');
+  // A janela muda de tamanho depois de carregar (barra do navegador / teclado): a causa do "não fecha" antigo.
+  await pp.setViewportSize({ width: 390, height: 600 }); await sleep(800);
+  const phoneOut2 = await outsideWindow(pp);
+  t(`celular: janela encolheu para 390×600 → tutorial continua dentro da janela (${phoneOut2} fora)`, await tourOn(pp) && phoneOut2 === 0);
+  await pp.getByLabel('Fechar tutorial').tap(); await sleep(600);
+  t('celular: ✕ fecha o tutorial com 1 toque, depois de a janela mudar', !(await tourOn(pp)) && !(await assistantOn(pp)));
   await phone.close();
 } catch (e) {
   t('fluxo do smoke sem exceção', false, String(e.stack || e.message).slice(0, 500));

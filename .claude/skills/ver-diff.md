@@ -17,11 +17,6 @@ Revisar o diff linha a linha. Para cada hunk alterado, verificar:
 
 ### Checklist por arquivo
 
-**src/tips.js:**
-- [ ] Dicas novas têm `model:` definido se mencionam equipamento específico
-- [ ] Part numbers são do modelo correto (não cruzado)
-- [ ] SC codes Ricoh usam formato do modelo (sem sufixo = IM C3000, com hífen = MP C3004)
-
 **src/data.js:**
 - [ ] `searchKeys` inclui `indexKey`
 - [ ] `searchKeys` tem `*_service` se o modelo tem service manual

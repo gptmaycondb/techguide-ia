@@ -73,25 +73,7 @@ groups = extract_ricoh_sc_groups(text, '<service_key>')
 
 ---
 
-## Passo 4 — src/tips.js
-
-Adicionar bloco com **mínimo 5 dicas** com `model: '<id_modelo>'`.
-
-Regras:
-- Basear EXCLUSIVAMENTE nos manuais reais — nunca inventar part numbers ou SC codes
-- SC codes Ricoh: usar o formato exato como aparece no painel do equipamento
-- Part numbers HP: verificar no service manual ou CPMD antes de incluir
-- Dicas genéricas da marca (sem `model`) só se o conteúdo for válido para TODOS os modelos da marca
-
-Categorias sugeridas (3–5 dicas em cada para modelos principais):
-- Atolamentos (códigos, rolos, part numbers)
-- Toner/suprimentos (part numbers verificados)
-- Erros críticos (firmware, fusor, motor)
-- Qualidade de impressão
-
----
-
-## Passo 5 — Reindexar
+## Passo 4 — Reindexar
 
 ```bash
 # Baixar PDFs para /tmp/ (IDs estão em BRAND_GROUPS)
@@ -105,7 +87,7 @@ python3 scripts/build_index.py
 
 ---
 
-## Passo 6 — Verificar com /audit
+## Passo 5 — Verificar com /audit
 
 Rodar `/audit` antes de commitar. Confirmar:
 - Novo modelo aparece em todos os checks sem ❌

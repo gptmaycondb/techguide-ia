@@ -45,7 +45,6 @@ Formato:
 
 ## Arquivos principais alterados
 - `src/data.js` — <o que mudou>
-- `src/tips.js` — <o que mudou>
 - (listar apenas os arquivos com mudanças significativas)
 
 ## Test plan

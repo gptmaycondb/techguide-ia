@@ -9,7 +9,7 @@ Maycon não é programador. Toda ação importante passa por um revisor externo 
 ### O que é ação importante
 - Commit, push, abertura ou atualização de PR.
 - Instalar, remover ou atualizar dependência (package.json, lockfile).
-- Mudança no backend, autenticação, limite de consultas, prompt da IA, índices (`search_index.json`, `error_codes_index.json`), dados (`data.js`, `tips.js`) ou workflows de CI.
+- Mudança no backend, autenticação, limite de consultas, prompt da IA, índices (`search_index.json`, `error_codes_index.json`), dados (`data.js`) ou workflows de CI.
 - Apagar ou mover arquivos.
 - Qualquer coisa que afete produção (Render, Firebase) ou que peça variável de ambiente/segredo.
 
@@ -128,17 +128,18 @@ src/
   data.js           ← manuais, AI_PROVIDERS (lista de provedores), API_URL, DEFAULT_PROVIDER
   search.js         ← searchManual(), searchErrorCode(), hasRelevantContent(), MANUAL_INDEX_MAP
   ChatScreen.js     ← fluxo de chat; monta contexto e chama API (usa ScrollView, não FlatList)
-  tips.js           ← ASSISTANT_TIPS[] com dicas por model/brand
-  AssistantBubble.js← bolha flutuante; filtra dicas por modelId
+  onboarding.js     ← textos e passos do tutorial (1ª vez por usuário; "Ver tutorial" no menu)
+  tutorialPlatform(.web).js← passo 4 e chave do visto por plataforma (site: hash do e-mail)
+  TutorialAssistant.js← assistente do tutorial (só aparece com o tutorial aberto; sem dicas)
+  tutorialLayout.js ← posição do balão/assistente pela janela ATUAL (função pura, testada)
   DrawerContent.js  ← drawer lateral; inclui seletor de modelo de IA (modal)
 .claude/
   settings.json     ← hooks (SessionStart, PreToolUse, PostToolUse)
   hooks/
     session-start.sh← instala npm deps em sessões remotas (Claude Code on the web)
-    check-tips.sh   ← alerta contaminação cruzada ao editar tips.js
-  skills/           ← 12 skills /auditoria /novo-modelo /reindexar /contexto
+  skills/           ← 11 skills /auditoria /novo-modelo /reindexar /contexto
                        /buscar-erro /status-indices /checar-modelo /ver-diff
-                       /gerar-dicas /debug-busca /atualizar-docs /criar-pr
+                       /debug-busca /atualizar-docs /criar-pr
 ```
 
 ## Como adicionar um novo modelo
@@ -227,15 +228,8 @@ para novos modelos — basta declarar `searchKeys` correto no `data.js`.
 > testes no `test_findability.js` — agora é a única fonte de verdade. O isolamento
 > cross-model é garantido pelo filtro com as keys **do modelo**, não por key única.
 
-### 6. Dicas do assistente flutuante em `src/tips.js`
-Adicionar um bloco de dicas **específicas do modelo** com o campo `model` igual ao `id`
-do manual (ex: `model: 'canon_ir2630'`). Sem isso, o modelo mostra apenas as dicas genéricas
-da marca + as `general`. Basear as dicas nos manuais reais (part numbers, códigos de erro).
-```javascript
-{ brand: 'canon', model: 'canon_ir2630', text: 'Erro Exxx no iR2630 indica...' },
-```
-O filtro em `AssistantBubble.js` seleciona por `model` quando presente, caindo para
-`brand` quando a dica não tem `model`. O `App.js` passa `modelId={selectedManualId}`.
+> **Dicas por equipamento não existem mais** (removidas: o assistente aparece só no tutorial).
+> Adicionar um modelo não exige texto de dica.
 
 ---
 
@@ -285,7 +279,8 @@ Sem `url`, o card aparece como "⏳ Em breve".
 | `src/loginPolicy.web.js` | `src/loginPolicy.js` ("Lembrar senha", marcado, guarda a senha no Keystore) | "Manter conectado", **desmarcado**; nunca guarda senha; sem marcar, não guarda e-mails recentes | Navegador pode ser compartilhado; senha não vai para armazenamento do navegador |
 | `src/manualAccess.web.js` | `src/manualAccess.js` (baixa o PDF e abre no leitor do aparelho) | "↗ Abrir no Drive": abre a página do arquivo no Google Drive numa aba nova; sem download nem offline | O navegador não tem o `expo-file-system` (decisão 4 do plano web) |
 | `src/biometrics.web.js` | `src/biometrics.js` (e-mail + senha no Keystore, liberados pela digital/rosto) | Biometria **sempre indisponível**: nunca grava, nunca lê, nunca oferece ativar; não importa o `expo-secure-store` nem o `expo-local-authentication` | Nenhuma credencial vai para o navegador, mesmo que essas bibliotecas ganhem suporte web um dia |
-| `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o assistente, o tour e o menu se posicionam pela janela inteira |
+| `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o tutorial e o menu se posicionam pela janela inteira |
+| `src/tutorialPlatform.web.js` | `src/tutorialPlatform.js` (passo 4: "Dá para baixar e consultar sem internet"; visto em `tg_onboarding_done_<email>`) | Passo 4 do tutorial: "Eles abrem no Google Drive"; o visto do tutorial usa um **hash** do e-mail na chave (`tg_onboarding_done_h_<hash>`) e migra a chave antiga | No site não há download; o navegador pode ser de um cliente e a chave não pode deixar o e-mail gravado (nem sem "Manter conectado") |
 | `app.config.js` (`TG_WEB_BASE_URL`) | — (o APK não define a variável) | `baseUrl` `/techguide-ia` só no export web | O GitHub Pages serve o site em `/techguide-ia/`; no APK o `baseUrl` mudaria o endereço das imagens embutidas |
 <!-- tabela-web:fim -->
 
@@ -309,9 +304,15 @@ nativa (`<Text selectable>`). O `FlatList` tem um responder interno que intercep
 long-press antes de ele chegar ao `Text`, impedindo a seleção. A `ScrollView` não tem
 esse conflito. Auto-scroll funciona via `onContentSizeChange → scrollToEnd()`.
 
-### AssistantBubble — texto da dica é `selectable`
-`AssistantBubble.js` usa `<Text selectable>` no card de dicas (linha ~180).
-Funciona porque o texto está num `Animated.View` absoluto, sem scroll container.
+### Assistente só no tutorial
+O assistente (`src/TutorialAssistant.js`) aparece **só** com o tutorial aberto: na 1ª vez de
+cada usuário (flag `tg_onboarding_done_<email>` no app; no site, `tg_onboarding_done_h_<hash do e-mail>`) e quando o usuário toca em **"Ver tutorial"**
+no menu. Fechar (✕ ou "Pular") ou concluir grava o visto; não reabre sozinho (nem ao recarregar
+o site, nem em novo login). Não há dicas nem bolha arrastável.
+As posições usam `useWindowDimensions()` a cada renderização (`src/tutorialLayout.js`). **Nunca**
+guardar `Dimensions.get('window')` no carregamento do módulo: no site a janela muda depois
+(redimensionar, barra do navegador, teclado) e as medidas antigas erravam o alvo — foi a causa
+do "não fecha" da bolha antiga no site.
 
 ### MANUAL_INDEX_MAP — todo id de modelo deve ter entrada
 `src/search.js` → `MANUAL_INDEX_MAP`: além das chaves de índice (`e52645_guia` etc.),
@@ -423,11 +424,10 @@ Esta regra emergiu de um episódio desta sessão em que o CLAUDE.md descrevia um
 derivação `searchKeys.find(...)` que nunca existiu no código.
 
 ### Skills e Hooks
-`.claude/skills/` — 12 skills invocadas manualmente com `/nome` na sessão do Claude Code.
-`.claude/settings.json` — 4 hooks automáticos:
+`.claude/skills/` — 11 skills invocadas manualmente com `/nome` na sessão do Claude Code.
+`.claude/settings.json` — 3 hooks automáticos:
 - `SessionStart`: instala npm deps + exibe lista de skills
 - `PreToolUse(Bash, git push*)`: lembra de rodar `/auditoria`
-- `PostToolUse(Edit|Write em tips.js)`: `check-tips.sh` detecta contaminação cruzada Ricoh
 - `PostToolUse(Bash, build_index.py)`: exibe contagem de chunks após reindexar
 
 ---

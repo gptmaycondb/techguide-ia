@@ -15,11 +15,12 @@ import { ALL_MANUALS, API_URL, AI_PROVIDERS, DEFAULT_PROVIDER } from './src/data
 import ChatScreen from './src/ChatScreen';
 import DrawerContent from './src/DrawerContent';
 import ManualsScreen from './src/ManualsScreen';
-import AssistantBubble from './src/AssistantBubble';
+import TutorialAssistant from './src/TutorialAssistant';
 import FavoritesScreen from './src/FavoritesScreen';
 import { favoriteId, addFavorite, removeFavorite, isFavorite, listFavorites, saveFavorites } from './src/favorites';
 import { getCodeFavoriteRestoreMessages } from './src/codeFavorites';
-import { ONBOARDING_STEPS, getOnboardingStep, onboardingStorageKey } from './src/onboarding';
+import { ONBOARDING_STEPS, ONBOARDING_WELCOME, getOnboardingStep, onboardingStepText } from './src/onboarding';
+import { PLATFORM_STEP_TEXT, onboardingStorageKey, legacyOnboardingKeys } from './src/tutorialPlatform';
 import { clearAllConversations, clearConversation, deleteConversationMessage, markInterruptedMessages } from './src/conversationState';
 import { activeRequestIds } from './src/chatRequest';
 import { colors as C, radius, spacing } from './src/theme';
@@ -107,7 +108,6 @@ export default function App() {
   const [selectedBrandId, setSelectedBrandId] = useState(BRANDS[0]?.id);
   const [selectedManualId, setSelectedManualId] = useState(ALL_MANUALS[0]?.id);
   const [showPicker, setShowPicker] = useState(false);
-  const [showAssistant, setShowAssistant] = useState(true);
   const [showWelcome, setShowWelcome] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState(false);
   const [onboardingReady, setOnboardingReady] = useState(false);
@@ -154,9 +154,14 @@ export default function App() {
     try {
       const saved = await AsyncStorage.getItem(`tg_messages_${email}`);
       if (saved) setAllMessages(markInterruptedMessages(JSON.parse(saved), activeRequestIds()));
+      const onboardingKey = await onboardingStorageKey(email);
+      for (const legacy of legacyOnboardingKeys(email)) {
+        if (await AsyncStorage.getItem(legacy)) await AsyncStorage.setItem(onboardingKey, '1');
+        await AsyncStorage.removeItem(legacy);
+      }
       const [savedFavorites, onboarding] = await Promise.all([
         listFavorites(email),
-        AsyncStorage.getItem(onboardingStorageKey(email)),
+        AsyncStorage.getItem(onboardingKey),
       ]);
       setFavorites(savedFavorites);
       setOnboardingDone(Boolean(onboarding));
@@ -304,7 +309,6 @@ export default function App() {
     setDailyUsage(null);
     setPendingQuestion(null);
     setActiveTab('chat');
-    setShowAssistant(true);
     setShowWelcome(false);
     setBiometricAvailable(false);
     setBiometricEnabled(false);
@@ -366,7 +370,14 @@ export default function App() {
 
   function startOnboarding() {
     if (!onboardingReady || onboardingDone || !authEmail) return;
-    setShowAssistant(true);
+    setTourSpotlight(null);
+    setTourStage('welcome');
+  }
+
+  // "Ver tutorial" no menu: reabre o tutorial mesmo já visto (só quando tocado).
+  function replayOnboarding() {
+    closeDrawer();
+    setShowPicker(false);
     setTourSpotlight(null);
     setTourStage('welcome');
   }
@@ -377,7 +388,7 @@ export default function App() {
     setActiveTab('chat');
     setOnboardingDone(true);
     if (authEmail) {
-      try { await AsyncStorage.setItem(onboardingStorageKey(authEmail), '1'); } catch {}
+      try { await AsyncStorage.setItem(await onboardingStorageKey(authEmail), '1'); } catch {}
     }
   }
 
@@ -420,7 +431,7 @@ export default function App() {
     setShowPicker(false);
     setTourSpotlight(null);
     const timer = setTimeout(() => {
-      if (step.target !== 'search' && step.target !== 'bubble') measureTourTarget(step.target);
+      if (step.target !== 'search') measureTourTarget(step.target);
     }, 120);
     return () => clearTimeout(timer);
   }, [tourStage]);
@@ -488,7 +499,6 @@ export default function App() {
     <LoginScreen onLoginSuccess={async (email, password, loginMeta = {}) => {
       setAuthEmail(email);
       setDailyUsage(null);
-      setShowAssistant(true);
       setShowWelcome(true);
       if (loginMeta.method === 'password') {
         await clearBiometricCredentials();
@@ -566,7 +576,9 @@ export default function App() {
           {activeTab === 'chat' && (
             <>
               {messages.length > 0 && <TouchableOpacity accessibilityLabel="Limpar conversa" onPress={confirmClearConversation} style={styles.clearHeaderBtn} activeOpacity={0.75}><Ionicons name="trash-outline" size={18} color={C.dim} /></TouchableOpacity>}
-            <IconButton icon="☰" onPress={openDrawer} style={styles.menuBtn} iconStyle={styles.menuBtnText} />
+            <View ref={setTourTargetRef('menu')} collapsable={false}>
+              <IconButton icon="☰" onPress={openDrawer} style={styles.menuBtn} iconStyle={styles.menuBtnText} />
+            </View>
             </>
           )}
         </View>
@@ -708,20 +720,12 @@ export default function App() {
         </View>
       )}
 
-      <AssistantBubble
-        visible={showAssistant || tourStage !== null}
-        onDismiss={() => setShowAssistant(false)}
-        brand={selectedBrandId}
-        modelId={selectedManualId}
-        onTourTargetLayout={handleTourTargetLayout}
+      <TutorialAssistant
         tour={tourStage === null ? null : {
           welcome: tourStage === 'welcome',
           step: typeof tourStage === 'number' ? tourStage + 1 : null,
           total: ONBOARDING_STEPS.length,
-          target: getOnboardingStep(tourStage)?.target,
-          text: tourStage === 'welcome'
-            ? 'Olá! Eu sou seu Assistente. Vou te mostrar o básico em 5 passos rápidos. Toque em Próximo.'
-            : getOnboardingStep(tourStage)?.text,
+          text: tourStage === 'welcome' ? ONBOARDING_WELCOME : onboardingStepText(getOnboardingStep(tourStage), PLATFORM_STEP_TEXT),
           isLast: tourStage === ONBOARDING_STEPS.length - 1,
           spotlight: tourSpotlight,
           onNext: advanceOnboarding,
@@ -747,8 +751,7 @@ export default function App() {
               onQuestion={handleQuestion}
               onLogout={handleLogout}
               onClearAllConversations={handleClearAllConversations}
-              showAssistant={showAssistant}
-              onOpenAssistant={() => { closeDrawer(); setShowAssistant(true); }}
+              onShowTutorial={replayOnboarding}
               provider={provider}
               visibleProviders={visibleProviders}
               onChangeProvider={handleChangeProvider}

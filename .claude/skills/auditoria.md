@@ -1,7 +1,7 @@
 # /auditoria — Checklist Pré-Merge
 
 Execute esta auditoria **antes de qualquer merge para main**. Verifica consistência
-entre os arquivos do projeto, integridade das dicas e cobertura dos índices.
+entre os arquivos do projeto e cobertura dos índices.
 
 ## Instruções
 
@@ -11,24 +11,7 @@ antes de aprovar o merge.
 
 ---
 
-## 1. src/tips.js — Contaminação cruzada entre modelos
-
-**Problema mais comum:** dicas com `brand: 'ricoh'` sem `model` que mencionam
-equipamentos específicos aparecem para TODOS os modelos Ricoh.
-
-Verificar:
-- [ ] Toda dica cujo texto menciona "IM C3000", "IM C3500", "IM C3000/3500" tem `model: 'ricoh_imc3000'`
-- [ ] Toda dica cujo texto menciona "MP C3004", "MP C3504" tem `model: 'ricoh_mpc3004'`
-- [ ] Toda dica com `model: 'mfpe52645'` não cita outros modelos HP
-- [ ] Toda dica com `model: 'mfpe62655'` não cita outros modelos HP
-- [ ] Códigos SC no formato `SC543` (sem sufixo) são restritos a `model: 'ricoh_imc3000'`
-- [ ] Códigos SC no formato `SC541-00` (com hífen) são restritos a `model: 'ricoh_mpc3004'`
-- [ ] Part numbers HP (formato `CF287A`, `W9004MC`, `J8J87A`, `RM2-xxxx`) pertencem
-     ao modelo correto — nunca referenciar peça de modelo diferente
-
----
-
-## 2. src/data.js — Consistência dos registros
+## 1. src/data.js — Consistência dos registros
 
 - [ ] Todos os modelos em `MANUALS` (HP) e `MANUALS_RICOH` têm `searchKeys` definido
 - [ ] `indexKey` de cada modelo está incluído em seu próprio `searchKeys`
@@ -39,7 +22,7 @@ Verificar:
 
 ---
 
-## 3. src/search.js — MANUAL_INDEX_MAP
+## 2. src/search.js — MANUAL_INDEX_MAP
 
 - [ ] Todo `id` em `ALL_MANUALS` tem entrada em `MANUAL_INDEX_MAP`
 - [ ] Todo valor em `searchKeys` de qualquer modelo tem entrada em `MANUAL_INDEX_MAP`
@@ -50,7 +33,7 @@ está em `MANUAL_INDEX_MAP`.
 
 ---
 
-## 4. src/ChatScreen.js — Roteamento data-driven
+## 3. src/ChatScreen.js — Roteamento data-driven
 
 - [ ] `searchErrorCode` recebe `searchKeys` (array completo) como segundo argumento — **não** `serviceKey`
 - [ ] Não há chamada `.flatMap(k => searchErrorCode(q, k))` (padrão antigo pre-PR-2)
@@ -59,7 +42,7 @@ está em `MANUAL_INDEX_MAP`.
 
 ---
 
-## 5. Findability test — scripts/test_findability.js
+## 4. Findability test — scripts/test_findability.js
 
 Execute o script de findability e confirme que todos os casos passam:
 
@@ -72,7 +55,7 @@ node scripts/test_findability.js
 
 ---
 
-## 6. CLAUDE.md — Documentação atualizada
+## 5. CLAUDE.md — Documentação atualizada
 
 - [ ] Tabela "Manuais atuais indexados" lista todos os modelos presentes em `data.js`
 - [ ] Seção "Como adicionar um novo modelo" reflete o fluxo atual
@@ -87,9 +70,6 @@ Ao terminar, imprimir:
 ```
 === AUDITORIA PRÉ-MERGE ===
 [data/hora]
-
-tips.js
-  ✅/⚠️/❌  item...
 
 data.js
   ✅/⚠️/❌  item...
