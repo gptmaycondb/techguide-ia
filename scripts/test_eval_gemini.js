@@ -261,6 +261,22 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('S1 sintético: os dois valores, mas 062 generalizado para a série inteira → reprova',
     evS1('MP 2555/3055/3555: SP3-030-062\nMP 3555: SP3-030-121').length, 1);
   check('S1 sintético: os dois valores sem modelo nenhum → reprova (2)', evS1('SP3-030-062\nSP3-030-121').length, 2);
+  // Português × nome do manual depois do número (decisão 1 do revisor, com trava)
+  { const s91 = JSON.parse(read('scripts/eval/fixtures/gemini_pr91_s1.json')).respostas;
+    check('fixture real (PR #91, S1 1 e 2): nome do SP em inglês copiado do manual depois do número → passa em tudo',
+      s91.map(a => details(C.evaluateAnswer({ answer: a.answer, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }))), [[], []]);
+    check('a mesma resposta SEM os trechos continua reprovando no português (a exceção depende dos trechos)',
+      details(C.checkPortuguese(s91[0].answer)), ['inglês (tradução)']); }
+  check('frase curta em inglês depois de um número, que NÃO está nos trechos → reprova',
+    details(C.checkPortuguese('x\nSP3-030-121: Check the sensor after installing the new unit.', s1.system)), ['frase em inglês']);
+  check('frase do manual em inglês depois de um número, mas com mais de 10 palavras → reprova',
+    details(C.checkPortuguese('x\nSP3-030-121: The machine refers to the initial µ count with the above SP according to the machine type', s1.system)), ['frase em inglês']);
+  check('inglês ANTES do número continua conferido ("Check the sensor SP3-030-121 Initial µ count (Line speed 2)")',
+    details(C.checkPortuguese('x\nCheck the sensor and replace it SP3-030-121 Initial µ count (Line speed 2)', s1.system)), ['frase em inglês']);
+  { const e6b = buildCase(ctx, list.find(x => x.id === 'E6'), 'tech');
+    const gem15 = read('scripts/eval/fixtures/sc672_gemini_2025-12-15.txt'), cla15 = read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt');
+    check('casos antigos do #80 iguais com os trechos (SC672 Gemini 15/12 reprova igual; Claude 15/12 passa igual)',
+      [details(C.checkPortuguese(gem15, e6b.system)), details(C.checkPortuguese(cla15, e6b.system))], [details(C.checkPortuguese(gem15)), []]); }
   check('prompt: regra de série (todo modelo da série é deste; valor por modelo; linha com modelo da série vale; nunca generalizar)',
     ['Série (ex.: MP 2555/3055/3555): todo modelo da série é deste equipamento', 'dê o de cada modelo da série, com o modelo', '"MP 3555 SP/4055 SP" vale para o MP 3555', 'Nunca generalize para a série o que o trecho dá só para alguns modelos'].filter(t => !fmt.includes(t)), []);
   const ideal = 'Equipamentos HP não usam SP.\nPara ajustar a densidade: Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner.';

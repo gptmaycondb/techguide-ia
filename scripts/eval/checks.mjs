@@ -22,19 +22,38 @@ const EN_MARKERS = new Set(['the', 'and', 'is', 'are', 'was', 'were', 'be', 'bee
 
 const outsideParens = line => line.replace(/\([^()]*\)/g, ' ');
 
+// Nome do manual logo depois de um número de SP ou part number (ex.: "SP3-030-121 Initial µ count (Line
+// speed 2)"): o prompt manda copiar o número "junto com o nome da peça ou função que aparece com o número".
+// Trava: só vale se o nome estiver nos trechos (cópia do manual) e tiver no máximo NAME_MAX palavras.
+// Nesse caso a conferência olha só o resto da linha (antes do número); sem os trechos, nada muda.
+export const NAME_MAX = 10;
+const NUM_RX = /\bSP\d-\d{3}-\d{3}\b|\b[A-Z0-9]{2,5}-\d{4,5}(?:-\d{3}[A-Z]{0,2})?\b/g;
+const oneSpace = t => String(t).replace(/\s+/g, ' ').trim();
+export function stripManualName(line, sentFlat) {
+  if (!sentFlat) return line;
+  const hits = [...line.matchAll(NUM_RX)];
+  if (!hits.length) return line;
+  const h = hits[hits.length - 1], cut = h.index + h[0].length;
+  const tail = oneSpace(line.slice(cut).replace(/^[\s:–-]+/, '').replace(/[\s.;,]+$/, ''));
+  if (!tail || words(tail).length > NAME_MAX || !sentFlat.includes(tail)) return line;
+  return line.slice(0, cut);
+}
+
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
-export function checkPortuguese(answer) {
+export function checkPortuguese(answer, sentText = null) {
   const out = [];
-  lines(answer).slice(1).forEach(line => {
+  const sentFlat = sentText ? oneSpace(sentText) : null;
+  lines(answer).slice(1).forEach(full => {
+    const line = stripManualName(full, sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);
     const pt = w.filter(x => PT_FUNCTION.has(x)).length;
     const en = w.filter(x => EN_MARKERS.has(x)).length;
-    if (en >= 2 && pt === 0) { out.push({ check: 'português', detail: 'frase em inglês', line }); return; }
+    if (en >= 2 && pt === 0) { out.push({ check: 'português', detail: 'frase em inglês', line: full }); return; }
     // Regra estrutural (#80): "<texto sem português> (<tradução de ≥2 palavras>)" no fim da linha.
     const m = /^(.*)\(([^()]*)\)[\s.:;,]*$/.exec(line);
     if (m && words(m[2]).length >= 2 && words(m[1]).some(x => /[a-z]/.test(x)) && !words(m[1]).some(x => PT_FUNCTION.has(x))) {
-      out.push({ check: 'português', detail: 'inglês (tradução)', line });
+      out.push({ check: 'português', detail: 'inglês (tradução)', line: full });
     }
   });
   return out;
@@ -339,7 +358,7 @@ export function checkComplement(answer, sentText, { min = COMPLEMENT_MIN } = {})
 // Todas as conferências de um caso.
 export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 'tech', truncated = false, selo, expectSelo }) {
   const fails = [
-    ...checkPortuguese(answer),
+    ...checkPortuguese(answer, sentText),
     ...checkFormat(answer, query, expect),
     ...checkFidelity(answer, sentText, query),
     ...checkLength(answer, { mode, expect, truncated }),
