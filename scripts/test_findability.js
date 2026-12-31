@@ -11,13 +11,15 @@
  * Integrado em /auditoria e futuro gate de CI (PR-4).
  */
 
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { getErrorFamily } from '../src/errorFamilies.js';
 import { canSaveCodeFavorite, createCodeFavorite, getCodeFavoriteRestoreMessages } from '../src/codeFavorites.js';
 import { clearAllConversations, clearConversation, deleteConversationMessage, markInterruptedMessages, INTERRUPTED_NOTE } from '../src/conversationState.js';
-import { ONBOARDING_STEPS, getOnboardingStep, onboardingStorageKey } from '../src/onboarding.js';
+import { ONBOARDING_STEPS, ONBOARDING_WELCOME, getOnboardingStep, onboardingStepText } from '../src/onboarding.js';
+import { PLATFORM_STEP_TEXT, onboardingStorageKey, legacyOnboardingKeys } from '../src/tutorialPlatform.js';
+import { clampSpotlight, getTourBubblePosition, getTourBalloonPosition, BUBBLE_SIZE } from '../src/tutorialLayout.js';
 import { takeCompleteSse, createInactivityTimer } from '../src/sseStream.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -383,19 +385,37 @@ console.log('\n[Conversation cleanup] gatilho no cabecalho');
   }
 }
 
-console.log('\n[Onboarding] roteiro deterministico e flag por usuario');
+console.log('\n[Onboarding] assistente só no tutorial; sem dicas; "Ver tutorial" no menu');
 {
-  const srcBubbleJs = readFileSync(resolve(ROOT, 'src/AssistantBubble.js'), 'utf8');
+  const srcTutorialJs = readFileSync(resolve(ROOT, 'src/TutorialAssistant.js'), 'utf8');
   const srcOnboardingJs = readFileSync(resolve(ROOT, 'src/onboarding.js'), 'utf8');
+  const srcDrawerJs = readFileSync(resolve(ROOT, 'src/DrawerContent.js'), 'utf8');
+  const allText = [ONBOARDING_WELCOME, ...ONBOARDING_STEPS.map(s => onboardingStepText(s, PLATFORM_STEP_TEXT))].join(' ');
+  // Geometria com a janela ATUAL: o mesmo alvo em 390 px, 1400 px e depois de a janela encolher.
+  const inside = (W, H, spot) => {
+    const s = clampSpotlight(spot, W, H); const b = getTourBubblePosition(s, W, H); const bl = getTourBalloonPosition(b, s, W, H);
+    return b.x >= 0 && b.x + BUBBLE_SIZE <= W && b.y >= 0 && b.y + BUBBLE_SIZE <= H && bl.left >= 0 && bl.left + bl.width <= W && bl.top >= 0;
+  };
+  const menuSpot = W => ({ x: W - 60, y: 12, width: 40, height: 40 });
   const checks = [
-    ['cinco passos com abas esperadas', ONBOARDING_STEPS.length === 5 && ONBOARDING_STEPS[0].target === 'equipment' && ONBOARDING_STEPS[4].target === 'bubble'],
-    ['flag e isolado por usuario', onboardingStorageKey('tecnico@empresa.com') === 'tg_onboarding_done_tecnico@empresa.com'],
+    ['cinco passos; o último aponta o menu (☰) e nenhum aponta a bolha', ONBOARDING_STEPS.length === 5 && ONBOARDING_STEPS[0].target === 'equipment' && ONBOARDING_STEPS[4].target === 'menu' && !ONBOARDING_STEPS.some(s => s.target === 'bubble')],
+    ['textos do tutorial: falam do "Ver tutorial" e não falam de dicas nem de arrastar', allText.includes('"Ver tutorial"') && !/dica|arraste|arrastar/i.test(allText)],
+    ['boas-vindas anuncia o número certo de passos', ONBOARDING_WELCOME.includes(`${ONBOARDING_STEPS.length} passos`)],
+    ['app: flag por usuario com a chave de sempre (quem já viu não vê de novo) e sem migração', onboardingStorageKey('tecnico@empresa.com') === 'tg_onboarding_done_tecnico@empresa.com' && legacyOnboardingKeys('tecnico@empresa.com').length === 0],
+    ['app: passo 4 fala de baixar e consultar sem internet; todo passo tem texto', /baixar e consultar sem internet/.test(onboardingStepText(ONBOARDING_STEPS[3], PLATFORM_STEP_TEXT)) && ONBOARDING_STEPS.every(s => onboardingStepText(s, PLATFORM_STEP_TEXT))],
     ['indice invalido nao cria passo', getOnboardingStep(-1) === null && getOnboardingStep(5) === null],
     ['roteiro nao usa IA ou busca', !/fetch\(|API_URL|searchErrorCode|semanticSearchManual|from\s+['"].*search/.test(srcOnboardingJs)],
     ['tutorial antigo foi removido', !srcAppJs.includes('TutorialScreen') && !srcAppJs.includes('tg_tutorial_seen')],
-    ['bolha desabilita PanResponder durante tour', srcBubbleJs.includes('...(tour ? {} : panResponder.panHandlers)')],
-    ['spotlight fica acima dos overlays existentes', srcBubbleJs.includes('tourRoot: { zIndex: 70 }')],
-    ['spotlight e balão respeitam as bordas da tela', srcBubbleJs.includes('function clampSpotlight') && srcBubbleJs.includes('function getTourBubblePosition') && srcBubbleJs.includes('function getTourBalloonPosition')],
+    ['dicas removidas: sem tips.js, sem AssistantBubble, sem check-tips', !existsSync(resolve(ROOT, 'src/tips.js')) && !existsSync(resolve(ROOT, 'src/AssistantBubble.js')) && !existsSync(resolve(ROOT, '.claude/hooks/check-tips.sh'))],
+    ['assistente só existe no tutorial: sem estado showAssistant, sem arrastar (PanResponder), sem dicas', !/showAssistant|setShowAssistant/.test(srcAppJs) && !/PanResponder|ASSISTANT_TIPS|tips'/.test(srcTutorialJs) && /if \(!tour\) return null;/.test(srcTutorialJs)],
+    ['medidas da janela a cada renderização (useWindowDimensions), nunca Dimensions.get no carregamento', srcTutorialJs.includes('useWindowDimensions()') && !srcTutorialJs.includes('Dimensions.get')],
+    ['fechar: ✕ "Fechar tutorial" e "Pular" chamam o mesmo encerramento que grava o visto', (srcTutorialJs.match(/onPress=\{tour\.onSkip\}/g) || []).length === 2 && srcTutorialJs.includes('accessibilityLabel="Fechar tutorial"') && srcAppJs.includes('onSkip: finishOnboarding') && /async function finishOnboarding\(\)[\s\S]{0,300}AsyncStorage\.setItem\(await onboardingStorageKey\(authEmail\), '1'\)/.test(srcAppJs)],
+    ['menu: botão "Ver tutorial" reabre só quando tocado (replayOnboarding), sem "arraste para fechar"', srcDrawerJs.includes('>Ver tutorial<') && srcDrawerJs.includes('onPress={onShowTutorial}') && srcAppJs.includes('onShowTutorial={replayOnboarding}') && !/arraste|Toque para reabrir/.test(srcDrawerJs)],
+    ['menu (☰) é alvo do tutorial', srcAppJs.includes("ref={setTourTargetRef('menu')}")],
+    ['spotlight fica acima dos overlays existentes', srcTutorialJs.includes('root: { ...StyleSheet.absoluteFillObject, zIndex: 70 }')],
+    ['balão e assistente dentro da janela: 390×844, 1400×900 e janela que encolheu para 1400×700', [[390, 844], [1400, 900], [1400, 700], [390, 664]].every(([W, H]) => inside(W, H, menuSpot(W)) && inside(W, H, null) && inside(W, H, { x: 20, y: H - 70, width: W - 40, height: 50 }))],
+    ['destaque contém o alvo colado na borda (☰ a 12 px da borda direita, 390 px)', (() => { const t = { x: 344, y: 11, width: 34, height: 34 }; const sp = clampSpotlight(t, 390, 844); return sp.x <= t.x && sp.x + sp.width >= t.x + t.width && sp.y <= t.y && sp.y + sp.height >= t.y + t.height && sp.x + sp.width <= 390; })()],
+    ['posição segue a janela atual (sem tamanho guardado)', Math.round(getTourBubblePosition(null, 1400, 700).y) === 385 && Math.round(getTourBubblePosition(null, 1400, 900).y) === 495 && getTourBubblePosition(null, 390, 844).x === 390 - BUBBLE_SIZE - 14],
   ];
   for (const [label, ok] of checks) {
     console.log(`  [${ok ? '✓' : '✗ FAIL'}] ${label}`);

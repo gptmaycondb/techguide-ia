@@ -13,7 +13,7 @@ Maycon não é programador. Toda ação importante passa por um revisor externo 
 ### O que é ação importante
 - Commit, push, abertura ou atualização de PR.
 - Instalar, remover ou atualizar dependência (package.json, lockfile).
-- Mudança no backend, autenticação, limite de consultas, prompt da IA, índices (`search_index.json`, `error_codes_index.json`), dados (`data.js`, `tips.js`) ou workflows de CI.
+- Mudança no backend, autenticação, limite de consultas, prompt da IA, índices (`search_index.json`, `error_codes_index.json`), dados (`data.js`) ou workflows de CI.
 - Apagar ou mover arquivos.
 - Qualquer coisa que afete produção (Render, Firebase) ou que peça variável de ambiente/segredo.
 
@@ -177,7 +177,8 @@ O app (APK) e o site (Expo web) saem do **mesmo código** e são publicados junt
 | `src/loginPolicy.web.js` | `src/loginPolicy.js` ("Lembrar senha", marcado, guarda a senha no Keystore) | "Manter conectado", **desmarcado**; nunca guarda senha; sem marcar, não guarda e-mails recentes | Navegador pode ser compartilhado; senha não vai para armazenamento do navegador |
 | `src/manualAccess.web.js` | `src/manualAccess.js` (baixa o PDF e abre no leitor do aparelho) | "↗ Abrir no Drive": abre a página do arquivo no Google Drive numa aba nova; sem download nem offline | O navegador não tem o `expo-file-system` (decisão 4 do plano web) |
 | `src/biometrics.web.js` | `src/biometrics.js` (e-mail + senha no Keystore, liberados pela digital/rosto) | Biometria **sempre indisponível**: nunca grava, nunca lê, nunca oferece ativar; não importa o `expo-secure-store` nem o `expo-local-authentication` | Nenhuma credencial vai para o navegador, mesmo que essas bibliotecas ganhem suporte web um dia |
-| `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o assistente, o tour e o menu se posicionam pela janela inteira |
+| `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o tutorial e o menu se posicionam pela janela inteira |
+| `src/tutorialPlatform.web.js` | `src/tutorialPlatform.js` (passo 4: "Dá para baixar e consultar sem internet"; visto em `tg_onboarding_done_<email>`) | Passo 4 do tutorial: "Eles abrem no Google Drive"; o visto do tutorial usa um **hash** do e-mail na chave (`tg_onboarding_done_h_<hash>`) e migra a chave antiga | No site não há download; o navegador pode ser de um cliente e a chave não pode deixar o e-mail gravado (nem sem "Manter conectado") |
 | `app.config.js` (`TG_WEB_BASE_URL`) | — (o APK não define a variável) | `baseUrl` `/techguide-ia` só no export web | O GitHub Pages serve o site em `/techguide-ia/`; no APK o `baseUrl` mudaria o endereço das imagens embutidas |
 <!-- tabela-web:fim -->
 

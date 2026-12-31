@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Image,
   Modal,
   Platform,
   ScrollView,
@@ -17,7 +18,7 @@ import Tag from './components/Tag';
 import ActionButton from './components/ActionButton';
 import { APP_VERSION_LABEL } from './appVersion';
 
-export default function DrawerContent({ manual, mode, onQuestion, onLogout, onClearAllConversations, showAssistant, onOpenAssistant, provider, visibleProviders = [], onChangeProvider, biometricAvailable = false, biometricEnabled = false, onEnableBiometric, onDisableBiometric }) {
+export default function DrawerContent({ manual, mode, onQuestion, onLogout, onClearAllConversations, onShowTutorial, provider, visibleProviders = [], onChangeProvider, biometricAvailable = false, biometricEnabled = false, onEnableBiometric, onDisableBiometric }) {
   const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [biometricModalOpen, setBiometricModalOpen] = useState(false);
   const [biometricPassword, setBiometricPassword] = useState('');
@@ -79,22 +80,22 @@ export default function DrawerContent({ manual, mode, onQuestion, onLogout, onCl
       </ScrollView>
 
       <View style={styles.logoutSection}>
-        <ActionButton
-          style={[styles.assistantBtn, showAssistant && styles.assistantBtnActive]}
-          onPress={showAssistant ? undefined : onOpenAssistant}
-          activeOpacity={showAssistant ? 1 : 0.75}
-        >
-          <Text style={styles.assistantIcon}>🤖</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.assistantText, showAssistant && styles.assistantTextActive]}>
-              Assistente
-            </Text>
-            <Text style={styles.assistantSub}>
-              {showAssistant ? 'Ativo · arraste para fechar' : 'Toque para reabrir'}
-            </Text>
-          </View>
-          {showAssistant && <View style={styles.activeDot} />}
-        </ActionButton>
+        {onShowTutorial && (
+          <ActionButton
+            variant="secondary"
+            accessibilityLabel="Ver tutorial"
+            style={styles.tutorialBtn}
+            onPress={onShowTutorial}
+            activeOpacity={0.75}
+          >
+            <Image source={require('../assets/assistant.png')} style={styles.tutorialImg} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.tutorialText}>Ver tutorial</Text>
+              <Text style={styles.tutorialSub}>Mostra de novo o passo a passo do app</Text>
+            </View>
+            <Text style={styles.tutorialChevron}>›</Text>
+          </ActionButton>
+        )}
 
         {onChangeProvider && (
           visibleProviders.length === 0 ? (
@@ -237,13 +238,11 @@ const styles = StyleSheet.create({
   chipText: { color: C.dim, fontSize: 13, lineHeight: 18 },
 
   logoutSection: { paddingHorizontal: 12, paddingVertical: 16, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.surface, gap: 8 },
-  assistantBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 10, borderRadius: radius.md, borderWidth: 1, borderColor: C.accent + '60', backgroundColor: C.infoSurface },
-  assistantBtnActive: { borderColor: C.accent, backgroundColor: C.cardActive },
-  assistantIcon: { fontSize: 16 },
-  assistantText: { color: C.dim, fontSize: 13, fontWeight: '600' },
-  assistantTextActive: { color: C.accent },
-  assistantSub: { color: C.muted, fontSize: 10, marginTop: 2 },
-  activeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.accent },
+  tutorialBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 10 },
+  tutorialImg: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: C.accent },
+  tutorialText: { color: C.text, fontSize: 13, fontWeight: '700' },
+  tutorialSub: { color: C.muted, fontSize: 10, marginTop: 2 },
+  tutorialChevron: { color: C.dim, fontSize: 22, fontWeight: '300', paddingRight: 4 },
 
   iaBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 10, borderRadius: radius.md, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface2 },
   iaIcon: { fontSize: 16 },

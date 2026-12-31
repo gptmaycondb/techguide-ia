@@ -254,6 +254,25 @@ console.log('\n[web] secureStore, login, manuais no Drive, moldura, batch');
     ['npx expo export --platform android --no-bytecode', 'TG_WEB_BASE_URL=/techguide-ia npx expo export --platform web', 'node scripts/smoke_web.mjs --dist dist-web'].every(x => read('.github/workflows/quality-gate.yml').includes(x)), true);
 }
 
+// ── Tutorial por plataforma (passo 4 + chave do "visto" sem e-mail no site) ──
+console.log('\n[tutorialPlatform] passo 4 por plataforma; no site, a chave do visto não tem o e-mail');
+{
+  const app = await import('../src/tutorialPlatform.js');
+  const web = await import('../src/tutorialPlatform.web.js');
+  const E = 'Tecnico.Cliente@Empresa.com.br';
+  const kw = await web.onboardingStorageKey(E);
+  check('site: chave com hash do e-mail (tg_onboarding_done_h_<32 hex>), sem o e-mail nem pedaços dele', [/^tg_onboarding_done_h_[0-9a-f]{32}$/.test(kw), /tecnico|cliente|empresa|@/i.test(kw)], [true, false]);
+  check('site: mesma pessoa → mesma chave (maiúsculas/espaços não importam); outra pessoa → outra chave',
+    [await web.onboardingStorageKey(` ${E.toLowerCase()} `) === kw, await web.onboardingStorageKey('outro@empresa.com.br') !== kw], [true, true]);
+  check('site: migra e apaga a chave antiga com o e-mail; app: sem migração', [web.legacyOnboardingKeys(E), app.legacyOnboardingKeys(E)], [[`tg_onboarding_done_${E}`], []]);
+  check('app: chave de sempre (quem já viu não vê de novo)', app.onboardingStorageKey(E), `tg_onboarding_done_${E}`);
+  check('passo 4: app fala de baixar e consultar sem internet; site, do Google Drive (e não de baixar)',
+    [/baixar e consultar sem internet/.test(app.PLATFORM_STEP_TEXT.manualsTab), /Google Drive/.test(web.PLATFORM_STEP_TEXT.manualsTab), /baixar|internet/i.test(web.PLATFORM_STEP_TEXT.manualsTab), /Drive|site/.test(app.PLATFORM_STEP_TEXT.manualsTab)], [true, true, false, false]);
+  const appJs = read('App.js');
+  check('App.js: chave do visto sempre com await (no site é assíncrona) e migração antes de ler',
+    [appJs.includes('const onboardingKey = await onboardingStorageKey(email);'), appJs.includes("AsyncStorage.setItem(await onboardingStorageKey(authEmail), '1')"), /onboardingStorageKey\((?!email\);|authEmail\), '1')/.test(appJs.replace(/await onboardingStorageKey\(/g, 'X('))], [true, true, false]);
+}
+
 // ── W2: publicação amarrada ao APK + "Versão · commit" igual nos dois ──
 console.log('\n[W2] deploy do site depois do build do APK, mesmo commit; versão no menu');
 {
