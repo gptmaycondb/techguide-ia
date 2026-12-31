@@ -12,7 +12,7 @@
  *
  * Uso:  node scripts/test_web_parity.js
  */
-import { readFileSync, readdirSync } from 'fs';
+import { readFileSync, existsSync, readdirSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -185,8 +185,29 @@ console.log('\n[web] secureStore, login, manuais no Drive, moldura, batch');
     read('src/auth.js').includes("import * as SecureStore from './secureStore';") && !read('src/auth.js').includes("from 'expo-secure-store'"), true);
   check('nativo do secureStore = repasse exato do expo-secure-store',
     read('src/secureStore.js').includes("export { getItemAsync, setItemAsync, deleteItemAsync } from 'expo-secure-store';"), true);
-  check('biometrics.js continua no expo-secure-store (na web a biometria fica indisponível e a senha nunca vai para o navegador)',
+  check('biometrics.js (app) continua no expo-secure-store; a web usa o biometrics.web.js',
     read('src/biometrics.js').includes("from 'expo-secure-store'") && !read('src/biometrics.js').includes("'./secureStore'"), true);
+
+  // Biometria na web: explícita, nunca grava nem lê credencial (não depende do expo-secure-store ser vazio).
+  check('biometrics.web.js existe (sem ele, o app cairia no biometrics.js com expo-secure-store)', existsSync(resolve(ROOT, 'src/biometrics.web.js')), true);
+  if (existsSync(resolve(ROOT, 'src/biometrics.web.js'))) {
+    const src = read('src/biometrics.web.js');
+    check('biometrics.web.js não importa nada (nem expo-secure-store, nem expo-local-authentication, nem armazenamento)',
+      [/\bimport\b|require\(/.test(src), /localStorage|sessionStorage|AsyncStorage|indexedDB|document\.cookie/.test(src)], [false, false]);
+    const writes = [];
+    const spy = name => ({ setItem: (k) => writes.push(`${name}.setItem ${k}`), getItem: (k) => { writes.push(`${name}.getItem ${k}`); return null; }, removeItem: () => {} });
+    const prevL = globalThis.localStorage, prevS = globalThis.sessionStorage;
+    globalThis.localStorage = spy('localStorage'); globalThis.sessionStorage = spy('sessionStorage');
+    const B = await import('../src/biometrics.web.js');
+    const got = [await B.isBiometricAvailable(), await B.saveBiometricCredentials('a@b.c', 'SENHA-X'), await B.hasBiometricCredentials(),
+      await B.readBiometricCredentials(), await B.authenticateBiometric(), await B.setBiometricPreference('a@b.c', 'on'), await B.getBiometricPreference('a@b.c'),
+      B.getBiometricBootState('a@b.c', 'on', true), B.shouldOfferBiometric('a@b.c', undefined, true)];
+    await B.clearBiometricCredentials();
+    globalThis.localStorage = prevL; globalThis.sessionStorage = prevS;
+    check('web: biometria indisponível; salvar credencial devolve false; ler devolve vazio; nunca trava nem oferece',
+      got, [false, false, false, { status: 'empty' }, false, false, undefined, 'unlocked', false]);
+    check('web: nenhuma leitura/gravação de armazenamento pela biometria', writes, []);
+  }
 
   const nat = (await import('../src/loginPolicy.js')).loginPolicy;
   const web = (await import('../src/loginPolicy.web.js')).loginPolicy;

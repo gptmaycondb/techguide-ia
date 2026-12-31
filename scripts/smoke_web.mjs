@@ -266,6 +266,7 @@ try {
   console.log('\n[login web] Sair; "Manter conectado" marcado');
   await page.getByText('Consulta', { exact: true }).last().click().catch(() => {}); await sleep(500);
   await page.getByText('☰').first().click(); await sleep(600);
+  t('menu lateral sem "Desbloqueio por biometria" (biometria indisponível na web)', (await page.getByText('Desbloqueio por biometria').count()) === 0);
   await page.getByText('Sair', { exact: true }).first().click(); await sleep(1000);
   st = await storage(page);
   t('Sair volta ao login e apaga a sessão dos dois armazenamentos', await isLoginScreen(page) && authKeys(st.local).length === 0 && authKeys(st.session).length === 0);
