@@ -966,7 +966,9 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   check('Complemento proibido para números específicos', fi.includes('É PROIBIDO dar, mesmo como (Complemento), números específicos') && fi.includes('Esse número não consta no manual deste equipamento.'), true);
   check('trecho cortado com "…" não é completado', fi.includes('Trechos que terminam em "…" estão incompletos') && fi.includes('Não complete de memória'), true);
   check('não exige mais as 5 seções fixas', !fi.includes('com seções (Defeito, Causas'), true);
-  check('FORMAT_INSTRUCTION aplicado a todo systemPrompt', srcServer.includes('systemPrompt += FORMAT_INSTRUCTION;'), true);
+  // Orçamento: regra nova só entra tirando outra (ou com decisão explícita do revisor).
+  check(`orçamento: FORMAT_INSTRUCTION com até 5000 caracteres (hoje ${fi.length})`, fi.length > 3000 && fi.length <= 5000, true);
+  check('FORMAT_INSTRUCTION aplicado a todo systemPrompt (depois da anotação das peças)', srcServer.includes('systemPrompt = annotateParts(systemPrompt, req.body.manualId) + FORMAT_INSTRUCTION;'), true);
 
   // Brevidade e proibições novas (roteiro "antes": respostas enormes e invenção)
   const RULES = {
@@ -1021,8 +1023,8 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
     !l.includes('tabelas ou listas de famílias de códigos') && !l.includes('siga estas regras.') && !/^\s*\/\//.test(l));
   check('servidor sem pedido de markdown/tabela fora das proibições', askMarkdown.join(' | '), '');
   check('FORMAT_INSTRUCTION somado antes de escolher o provider',
-    srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') > 0 &&
-    srcServer.indexOf('systemPrompt += FORMAT_INSTRUCTION;') < srcServer.indexOf("if (provider === 'claude' || provider === 'claude-opus')"), true);
+    srcServer.indexOf('+ FORMAT_INSTRUCTION;') > 0 &&
+    srcServer.indexOf('+ FORMAT_INSTRUCTION;') < srcServer.indexOf("if (provider === 'claude' || provider === 'claude-opus')"), true);
 
   // Corpo HTTP real dos dois providers leva todas as regras (sem rede: fetch capturado)
   const sys = 'PROMPT DO EQUIPAMENTO' + fi;

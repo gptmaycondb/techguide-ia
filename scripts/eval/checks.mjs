@@ -1,6 +1,16 @@
 // Conferências determinísticas da resposta real da IA (sem juiz de IA).
 // Cada função devolve uma lista de falhas [{ check, detail, line? }]; lista vazia = passou.
 
+import { readFileSync } from 'fs';
+import { createRequire } from 'module';
+
+// Padrão único de part number e mapa "part number → modelos": backend/part_models.json (gerado por
+// scripts/build_part_models.mjs). O servidor lê o mesmo arquivo para anotar os trechos.
+const PART_FILE = new URL('../../backend/part_models.json', import.meta.url);
+export const PART_MODELS = JSON.parse(readFileSync(PART_FILE, 'utf8'));
+export const PN_PATTERN = PART_MODELS.pnPattern;
+const { partEquipment, pnBase } = createRequire(import.meta.url)('../../backend/part_annotate.js');
+
 // Normalização para comparar números/códigos (igual ao auditAnswer do eval_hallucination).
 export const norm = s => String(s).toUpperCase().replace(/[\s.\-–:]/g, '');
 
@@ -27,7 +37,7 @@ const outsideParens = line => line.replace(/\([^()]*\)/g, ' ');
 // Trava: só vale se o nome estiver nos trechos (cópia do manual) e tiver no máximo NAME_MAX palavras.
 // Nesse caso a conferência olha só o resto da linha (antes do número); sem os trechos, nada muda.
 export const NAME_MAX = 10;
-const NUM_RX = /\bSP\d-\d{3}-\d{3}\b|\b[A-Z0-9]{2,5}-\d{4,5}(?:-\d{3}[A-Z]{0,2})?\b/g;
+const NUM_RX = new RegExp('\\bSP\\d-\\d{3}-\\d{3}\\b|' + PN_PATTERN, 'g');
 const oneSpace = t => String(t).replace(/\s+/g, ' ').trim();
 export function stripManualName(line, sentFlat) {
   if (!sentFlat) return line;
@@ -39,12 +49,20 @@ export function stripManualName(line, sentFlat) {
   return line.slice(0, cut);
 }
 
+// Parêntese no fim da linha que só diz o modelo ("(para MP 3555 SP/4055 SP)", "(MP 2555 e MP 3055)") não é
+// tradução: sai antes das regras (S1, 2ª rodada do PR #91). O resto da linha continua conferido.
+const MODEL_PAREN_RX = /\s*\(\s*((?:para|e|modelos?|s[ée]ries?|MP|IM|SP|[A-Z]{0,3}\d{3,5}[A-Za-z]{0,3}|[\/,\s])+)\)[\s.;,]*$/i;
+export function stripModelParen(line) {
+  const m = MODEL_PAREN_RX.exec(line);
+  return m && /\d{3,5}/.test(m[1]) ? line.slice(0, m.index) : line;
+}
+
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
 export function checkPortuguese(answer, sentText = null) {
   const out = [];
   const sentFlat = sentText ? oneSpace(sentText) : null;
   lines(answer).slice(1).forEach(full => {
-    const line = stripManualName(full, sentFlat);
+    const line = stripManualName(stripModelParen(full), sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);
     const pt = w.filter(x => PT_FUNCTION.has(x)).length;
@@ -82,7 +100,8 @@ const PATTERNS = [
   ['código HP', /\b\d{2}\.[0-9A-Z]{1,2}\.[0-9A-Z]{2}\b/g],
   ['código SC', /\bSC\s?\d{3}(?:-?\d{2})?\b/gi],
   ['SP', /\bSP\s?\d{1,2}-\d{3}(?:-\d{3})?\b/gi],
-  ['part number', /\b(?:[A-Z]{1,4}\d{0,2}-\d{3,5}(?:-\d{2,3})?|[A-Z]\d{3}-\d{4}|[A-Z]{1,2}\d[A-Z0-9]{5,7})\b/g],
+  // padrão antigo (inclui os formatos Ricoh) + o padrão único do índice HP (B5L46-60102, 3GY14-67901, 5851-6587…)
+  ['part number', new RegExp(/\b(?:[A-Z]{1,4}\d{0,2}-\d{3,5}(?:-\d{2,3})?|[A-Z]\d{3}-\d{4}|[A-Z]{1,2}\d[A-Z0-9]{5,7})\b/.source + '|' + PN_PATTERN, 'g')],
   ['valor', /\b\d+(?:[.,]\d+)?\s?(?:V|kV|mA|Ω|ohm|°C|ºC|mm|ms|Hz|W)\b/gi],
 ];
 export const CODE_PATTERNS = PATTERNS.slice(0, 2);
@@ -253,7 +272,7 @@ export function checkMenuPaths(answer, sentText) {
 //  - part number de outro modelo junto com o do equipamento selecionado (devia dar só o dele);
 //  - só o de outro modelo, sem dizer de qual modelo é ou sem dizer que a compatibilidade não consta.
 const MODEL = '[A-Z]{1,3}\\d{3,5}[a-z]{0,3}';
-const PN = '[A-Z]{1,4}\\d{0,2}-\\d{3,5}(?:-\\d{3}(?:[A-Z]{2})?)?';
+const PN = `(?:[A-Z]{1,4}\\d{0,2}-\\d{3,5}(?:-\\d{3}(?:[A-Z]{2})?)?|${PN_PATTERN})`;
 const MODELS_THEN_PN = new RegExp(`\\(((?:${MODEL}\\s*/\\s*)+${MODEL})\\)\\s*:?\\s*(${PN})\\b`, 'g');
 export function partModels(text) {
   const map = new Map(); // part number normalizado → [[modelos], …]
@@ -303,6 +322,24 @@ export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
   return out;
 }
 
+// ── Peça de outro modelo pelo mapa (part_models.json) ────────────────────────
+// O equipamento sai do começo do texto enviado (como o servidor faz). Número que o mapa diz ser de outro
+// modelo, na resposta, só passa se a resposta disser que é de outro modelo / que não é deste equipamento /
+// que a compatibilidade não consta. Pega o caso do I1b mesmo sem a tabela com modelos nos trechos.
+export const OTHER_WARN_RX = /outro\s+modelo|não\s+é\s+d[oa]\s|compatib[^.\n]*não\s+consta|não\s+consta[^.\n]*compatib/i;
+export function checkMapParts(answer, sentText, models = PART_MODELS) {
+  const eq = partEquipment(sentText, null, models);
+  if (!eq) return [];
+  const out = [], warned = OTHER_WARN_RX.test(String(answer)), seen = new Set();
+  for (const line of lines(answer)) for (const m of line.matchAll(new RegExp(models.pnPattern, 'g'))) {
+    const k = pnBase(m[0]), o = eq.other[k];
+    if (!o || seen.has(k) || warned) continue;
+    seen.add(k);
+    out.push({ check: 'peça de outro modelo', detail: `${k} é do ${o.join('/')} (mapa), não do ${eq.label}, e a resposta não diz que é de outro modelo`, line });
+  }
+  return out;
+}
+
 // ── Série: valor por modelo (S1) ─────────────────────────────────────────────
 // Equipamento cadastrado como série (ex.: MP 2555/3055/3555) e trecho que dá o valor por modelo
 // ("MP 2555 SP/3055 SP: SP3-030-062 … MP 3555 SP/4055 SP: SP3-030-121"). Cada valor esperado tem de
@@ -312,7 +349,7 @@ export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
 // Valores que o caso não lista (ex.: a linha do MP 5055/6055) são tolerados.
 export function checkSeriesValues(answer, perModel = []) {
   const out = [], allModels = perModel.flatMap(e => e.models);
-  const VAL_RX = /\bSP\d-\d{3}-\d{3}\b|\b[A-Z0-9]{2,5}-\d{4,5}(?:-\d{3}[A-Z]{0,2})?\b/g;
+  const VAL_RX = new RegExp('\\bSP\\d-\\d{3}-\\d{3}\\b|' + PN_PATTERN, 'g');
   const has = (seg, m) => new RegExp(`(^|[^0-9])${m}([^0-9]|$)`).test(seg);
   for (const e of perModel) {
     const others = allModels.filter(m => !e.models.includes(m));
@@ -368,6 +405,7 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...(expect.model ? checkOtherModelPart(answer, sentText, expect.model) : []),
     ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts, expect.ownParts || null) : []),
     ...(expect.perModel ? checkSeriesValues(answer, expect.perModel) : []),
+    ...checkMapParts(answer, sentText),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
   ];

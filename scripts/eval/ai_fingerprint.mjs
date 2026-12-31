@@ -27,7 +27,9 @@ export const SERVER_FUNCTIONS = ['buildGeminiConfig', 'buildGeminiMessages', 'ca
 export const SERVER_CONSTS = ['GEMINI_MODEL', 'GEMINI_THINKING_HEADROOM', 'AI_TEMPERATURE'];
 // Arquivos do próprio avaliador: mudou a régua → roda de novo.
 export const EVAL_FILES = ['src/chatPrompt.js', 'scripts/hallucination_cases.json', 'scripts/eval/assemble.mjs', 'scripts/eval/checks.mjs',
-  'scripts/eval_gemini_live.mjs', 'scripts/e2e/doubles-eval.cjs', '.github/workflows/eval-gemini.yml'];
+  'scripts/eval_gemini_live.mjs', 'scripts/e2e/doubles-eval.cjs', '.github/workflows/eval-gemini.yml',
+  // anotação das peças nos trechos (muda o que a IA recebe)
+  'backend/part_annotate.js', 'backend/part_models.json'];
 
 export async function fingerprint(root) {
   const R = resolve(root);
@@ -35,7 +37,7 @@ export async function fingerprint(root) {
   const srv = readFileSync(join(R, 'backend/server.js'), 'utf8');
   const fm = srv.match(/const FORMAT_INSTRUCTION = ([\s\S]*?);\n/);
   parts.FORMAT_INSTRUCTION = fm ? eval(fm[1]) : ABSENT;
-  parts.legacyAppendsFormat = String(srv.includes('systemPrompt += FORMAT_INSTRUCTION;'));
+  parts.legacyAppendsFormat = String(srv.includes('systemPrompt = annotateParts(systemPrompt, req.body.manualId) + FORMAT_INSTRUCTION;'));
   for (const f of SERVER_FUNCTIONS) parts[`server:${f}`] = extractFunction(srv, f);
   for (const c of SERVER_CONSTS) parts[`server:${c}`] = (new RegExp(`^const ${c}\\s*=.*$`, 'm').exec(srv) || [ABSENT])[0];
   const D = await import(pathToFileURL(join(R, 'src/data.js')).href);

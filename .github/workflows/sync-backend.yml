@@ -7,6 +7,8 @@ on:
       - 'backend/server.js'
       - 'backend/package.json'
       - 'backend/package-lock.json'
+      - 'backend/part_annotate.js'
+      - 'backend/part_models.json'
       - '.github/workflows/sync-backend.yml'
 
 jobs:
@@ -28,11 +30,13 @@ jobs:
           cp backend/server.js manuais-hp/server.js
           cp backend/package.json manuais-hp/package.json
           cp backend/package-lock.json manuais-hp/package-lock.json
+          cp backend/part_annotate.js manuais-hp/part_annotate.js
+          cp backend/part_models.json manuais-hp/part_models.json
 
           cd manuais-hp
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add server.js package.json package-lock.json
+          git add server.js package.json package-lock.json part_annotate.js part_models.json
 
           if git diff --cached --quiet; then
             echo "Backend already synchronized"
