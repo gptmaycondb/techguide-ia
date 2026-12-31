@@ -58,6 +58,8 @@ jobs:
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+          # "Versão 1.x · <commit>" no menu (o site usa o mesmo commit: deploy-web.yml)
+          EXPO_PUBLIC_COMMIT: ${{ github.sha }}
 
       # Trava de segurança: falha o build se a chave, o package ou o modo do APK mudarem.
       # Chave diferente = Android recusa instalar por cima → desinstalar apaga os dados do técnico.
@@ -90,7 +92,9 @@ jobs:
           echo "bundle: $(stat -c %s bundle.bin) bytes, magic=$MAGIC"
           [ "$MAGIC" = "c61fbc03" ] \
             || { echo "::error::index.android.bundle não é bytecode Hermes"; exit 1; }
-          echo "OK: chave $EXPECTED_CERT_SHA256, package $EXPECTED_PACKAGE, Hermes, não-debuggable"
+          grep -q "$GITHUB_SHA" bundle.bin \
+            || { echo "::error::o commit $GITHUB_SHA não está no bundle (Versão · commit do menu)"; exit 1; }
+          echo "OK: chave $EXPECTED_CERT_SHA256, package $EXPECTED_PACKAGE, Hermes, não-debuggable, commit $GITHUB_SHA"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

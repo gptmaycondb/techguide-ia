@@ -12,7 +12,10 @@
  *
  * Uso:  node scripts/test_web_parity.js
  */
-import { readFileSync, existsSync, readdirSync } from 'fs';
+import { readFileSync, existsSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { spawnSync } from 'child_process';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -249,6 +252,69 @@ console.log('\n[web] secureStore, login, manuais no Drive, moldura, batch');
     [noVar === appJson, withVar.experiments?.baseUrl, withVar.android?.package], [true, '/techguide-ia', 'com.techguide.ia']);
   check('quality-gate: export Android + export web (com TG_WEB_BASE_URL) + smoke web',
     ['npx expo export --platform android --no-bytecode', 'TG_WEB_BASE_URL=/techguide-ia npx expo export --platform web', 'node scripts/smoke_web.mjs --dist dist-web'].every(x => read('.github/workflows/quality-gate.yml').includes(x)), true);
+}
+
+// ── W2: publicação amarrada ao APK + "Versão · commit" igual nos dois ──
+console.log('\n[W2] deploy do site depois do build do APK, mesmo commit; versão no menu');
+{
+  const { versionLabel } = await import('../src/versionLabel.js');
+  const SHA = '0123456789abcdef0123456789abcdef01234567';
+  check('rótulo: "Versão <versão> · <7 primeiros do commit>"', versionLabel('1.0.0', SHA), 'Versão 1.0.0 · 0123456');
+  check('rótulo sem commit (build local / quality-gate) → "local"', [versionLabel('1.0.0', undefined), versionLabel('1.0.0', ''), versionLabel('1.0.0', 'xyz')], ['Versão 1.0.0 · local', 'Versão 1.0.0 · local', 'Versão 1.0.0 · local']);
+  check('rótulo: commit em maiúsculas vira minúsculas', versionLabel('1.0.0', SHA.toUpperCase()), 'Versão 1.0.0 · 0123456');
+  const av = read('src/appVersion.js');
+  check('APP_VERSION do appVersion.js = "version" do app.json', (av.match(/APP_VERSION = '([^']+)'/) || [])[1], JSON.parse(read('app.json')).expo.version);
+  check('appVersion.js usa process.env.EXPO_PUBLIC_COMMIT escrito por extenso (o Expo só troca assim) e não importa o app.json',
+    [av.includes('versionLabel(APP_VERSION, process.env.EXPO_PUBLIC_COMMIT)'), /app\.json'/.test(av)], [true, false]);
+  check('menu (DrawerContent) mostra o rótulo', read('src/DrawerContent.js').includes('{APP_VERSION_LABEL}'), true);
+
+  const build = read('.github/workflows/build.yml'), dep = read('.github/workflows/deploy-web.yml');
+  const buildName = (build.match(/^name: (.+)$/m) || [])[1];
+  check('APK: EXPO_PUBLIC_COMMIT = github.sha no build e o Verify APK confere o commit no bundle',
+    [build.includes('EXPO_PUBLIC_COMMIT: ${{ github.sha }}'), build.includes('grep -q "$GITHUB_SHA" bundle.bin')], [true, true]);
+  check(`deploy-web roda depois do workflow "${buildName}" terminar (workflow_run), e só por ele`,
+    [dep.includes(`workflows: ["${buildName}"]`), dep.includes('types: [completed]'), /^\s*(push|pull_request|pull_request_target|workflow_dispatch|schedule):/m.test(dep)], [true, true, false]);
+  check('deploy-web só publica build com sucesso, de push, na main (ajuste E)',
+    ["github.event.workflow_run.conclusion == 'success'", "github.event.workflow_run.event == 'push'", "github.event.workflow_run.head_branch == 'main'"].every(x => dep.includes(x)), true);
+  check('deploy-web: mesmo commit do APK (checkout, EXPO_PUBLIC_COMMIT e conferência com o head_sha)',
+    [dep.includes('ref: ${{ github.event.workflow_run.head_sha }}'), dep.includes('EXPO_PUBLIC_COMMIT: ${{ github.event.workflow_run.head_sha }}'), dep.includes('HEAD_SHA: ${{ github.event.workflow_run.head_sha }}')], [true, true, true]);
+  const steps = dep.split('\n      - name: ').slice(1);
+  const after = steps.slice(steps.findIndex(x => x.startsWith('Conferir que o commit ainda é o topo')) + 1);
+  check('deploy-web: todo passo depois da conferência do topo só roda se publish == true', after.length > 0 && after.every(x => x.includes("if: steps.topo.outputs.publish == 'true'")), true);
+  check('deploy-web: export web com o baseUrl do Pages, conferência do site e Pages oficial',
+    ['TG_WEB_BASE_URL: /techguide-ia', 'bash scripts/deploy_web_check.sh dist-web "$HEAD_SHA"', 'actions/upload-pages-artifact@v3', 'actions/deploy-pages@v4', 'pages: write', 'id-token: write'].every(x => dep.includes(x)), true);
+  check('deploy-web: permissões mínimas no topo (contents: read) e deploys em fila (sem cancelar)',
+    [/^permissions:\n  contents: read$/m.test(dep), dep.includes('cancel-in-progress: false')], [true, true]);
+
+  // scripts do deploy, com gh falso (sem rede)
+  const T = mkdtempSync(join(tmpdir(), 'w2-'));
+  const fakeGh = (out, code = 0) => { const d = mkdtempSync(join(T, 'bin-')); writeFileSync(join(d, 'gh'), `#!/bin/sh\necho '${out}'\nexit ${code}\n`); chmodSync(join(d, 'gh'), 0o755); return d; };
+  const topo = (ghDir, head) => {
+    const outFile = join(mkdtempSync(join(T, 'o-')), 'out');
+    writeFileSync(outFile, '');
+    const r = spawnSync('bash', [resolve(ROOT, 'scripts/deploy_web_topo.sh')], { env: { PATH: `${ghDir}:${process.env.PATH}`, HEAD_SHA: head, REPO: 'x/y', GITHUB_OUTPUT: outFile }, encoding: 'utf8' });
+    return [r.status, readFileSync(outFile, 'utf8').trim()];
+  };
+  const OTHER = 'fedcba9876543210fedcba9876543210fedcba98';
+  check('topo: commit do build = topo da main → publish=true', topo(fakeGh(SHA), SHA), [0, 'publish=true']);
+  check('topo: a main já andou → publish=false, sem falhar (o build novo publica)', topo(fakeGh(OTHER), SHA), [0, 'publish=false']);
+  check('topo: erro ao consultar a main → falha (vermelho), sem publicar', topo(fakeGh('erro', 1), SHA)[0] !== 0 && topo(fakeGh('erro', 1), SHA)[1] === '', true);
+  check('topo: resposta inválida → falha, sem publicar', topo(fakeGh('null'), SHA), [1, '']);
+
+  const mkDist = (over = {}) => {
+    const d = mkdtempSync(join(T, 'dist-')); mkdirSync(join(d, '_expo/static/js/web'), { recursive: true });
+    writeFileSync(join(d, 'index.html'), over.index ?? '<meta name="robots" content="noindex, nofollow" /><script src="/techguide-ia/_expo/static/js/web/AppEntry-abc123.js" defer></script>');
+    writeFileSync(join(d, 'robots.txt'), over.robots ?? 'User-agent: *\nDisallow: /\n');
+    writeFileSync(join(d, '_expo/static/js/web/AppEntry-abc123.js'), over.js ?? `x("${SHA}");y("https://manuais-hp.onrender.com")`);
+    return d;
+  };
+  const chk = d => spawnSync('bash', [resolve(ROOT, 'scripts/deploy_web_check.sh'), d, SHA], { encoding: 'utf8' }).status;
+  const good = mkDist();
+  check('conferência do site: completo passa (e cria .nojekyll)', [chk(good), existsSync(join(good, '.nojekyll'))], [0, true]);
+  check('conferência do site reprova: sem noindex / fora de /techguide-ia/ / robots sem Disallow / sem o commit / sem o backend',
+    [chk(mkDist({ index: '<script src="/techguide-ia/_expo/static/js/web/AppEntry-abc123.js">' })),
+     chk(mkDist({ index: '<meta name="robots" content="noindex, nofollow" /><script src="/_expo/static/js/web/AppEntry-abc123.js">' })),
+     chk(mkDist({ robots: 'User-agent: *\n' })), chk(mkDist({ js: 'y("https://manuais-hp.onrender.com")' })), chk(mkDist({ js: `x("${SHA}")` }))], [1, 1, 1, 1, 1]);
 }
 
 // ── Timers num ambiente que recusa chamada como método (como o navegador) ──

@@ -87,6 +87,8 @@ backend/
   workflows/
     sync-backend.yml← push ao main com mudança em backend/ → atualiza manuais-hp via GitHub API
                        Requer secret MANUAIS_HP_TOKEN (fine-grained PAT, write em manuais-hp)
+    deploy-web.yml  ← publica o site no GitHub Pages DEPOIS do build.yml dar certo, no mesmo
+                       commit (só push na main e commit ainda no topo; ver AGENTS.md item 10)
     build.yml       ← build do APK Android (expo prebuild + gradlew assembleRelease: bundle
                        Hermes, libs de release, assinado com o debug.keystore do template —
                        mesma chave dos APKs anteriores). O passo "Verify APK" falha o build se
@@ -268,6 +270,9 @@ Sem `url`, o card aparece como "⏳ Em breve".
 > plataforma só em `.web.js`; nada de `Platform.OS === 'web'`; timers sempre por `src/timers.js`;
 > relatório de PR que mexe no app mostra os dois lados (suítes + export Android + smoke web) e diz
 > o que ficou diferente.
+>
+> **Publicação:** o site (`https://gptmaycondb.github.io/techguide-ia/`) sai pelo `deploy-web.yml`
+> depois do APK, no mesmo commit. O menu dos dois mostra "Versão 1.x · <commit>" (`src/appVersion.js`).
 
 **O que é diferente na web e por quê**
 
