@@ -122,8 +122,9 @@ await ctx.addInitScript(() => {
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
     isDisabled: false, supportsFiber: true, renderers: new Map(),
     inject(r) { const id = this.renderers.size + 1; this.renderers.set(id, r); return id; },
-    onCommitFiberRoot() {
+    onCommitFiberRoot(id, root) {
       window.__commits++;
+      window.__rootTag = root && root.tag; // 1 = raiz concorrente (createRoot)
       // Commits na MESMA tarefa síncrona (mesmo lote de rede/timer): sem batchedUpdates, cada
       // setState vira um commit separado dentro da mesma tarefa; com ele, viram 1.
       if (!window.__mark) { window.__mark = { n: 0 }; queueMicrotask(() => { window.__maxPerTask = Math.max(window.__maxPerTask || 0, window.__mark.n); window.__mark = null; }); }
@@ -224,10 +225,14 @@ try {
   for (let i = 0; i < 600; i++) { body = await page.innerText('body'); if (/pedaço 1999 x+ fim/.test(body.replace(/\s+/g, ' '))) break; await sleep(100); }
   const commits = await page.evaluate(() => window.__commits) - before;
   const maxPerTask = await page.evaluate(() => window.__maxPerTask);
+  const rootTag = await page.evaluate(() => window.__rootTag);
   const ms = Date.now() - t0;
   t(`resposta longa (2001 pedaços, ~1 MB) termina no site (${ms} ms)`, /pedaço 1999 x+ fim/.test(body.replace(/\s+/g, ' ')));
   t(`renderizações agrupadas: ${commits} commits do React para 2001 pedaços (< 300)`, commits > 0 && commits < 300, `commits=${commits}`);
-  t(`batchedUpdates do react-dom: no máximo 1 commit por lote (maior lote: ${maxPerTask})`, maxPerTask === 1, `maxPerTask=${maxPerTask}`);
+  // O react-native-web 0.19 monta a raiz concorrente (AppRegistry: mode 'concurrent'): o React 18 já agrupa
+  // XHR e timers. O batch.web.js (unstable_batchedUpdates do react-dom) garante o mesmo se a raiz mudar.
+  t(`raiz do React concorrente (createRoot; tag ${rootTag})`, rootTag === 1, `tag=${rootTag}`);
+  t(`no máximo 1 commit por lote de rede/timer (maior lote: ${maxPerTask})`, maxPerTask === 1, `maxPerTask=${maxPerTask}`);
   const corsOk = await page.evaluate(async back => { try { const r = await fetch(back + '/providers'); return r.status; } catch (e) { return 'erro: ' + e.message; } }, `http://127.0.0.1:${BACK}`);
   const corsBlocked = await page.evaluate(async back => {
     try { await fetch(back + '/chat', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer tok-smoke' }, body: '{}' }); return 'leu'; }
