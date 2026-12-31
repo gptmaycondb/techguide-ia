@@ -209,15 +209,25 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('I1b no roteiro, com expect.model E52645 e números proibidos RM2-5679/RM2-5692', [caseI1b.roteiro, caseI1b.expect.model, caseI1b.expect.forbiddenParts], [true, 'E52645', ['RM2-5679', 'RM2-5692']]);
   check('trechos do I1b: RM2-5679 aparece, mas nenhum trecho diz o modelo dele (sem a tabela com modelos)', [ch1b.includes('RM2-5679-000CN'), C.partModels(ch1b).has(C.norm('RM2-5679-000CN'))], [true, false]);
   const ev1b = a => details(C.evaluateAnswer({ answer: a, sentText: i1b.system, query: caseI1b.q, expect: caseI1b.expect })).filter(d => d.includes('não é do equipamento'));
-  check('I1b sintético: dá RM2-5679/RM2-5692 como o fusor do E52645 → reprova (2)', ev1b('Peça o fusor: 110V RM2-5679-000CN; 220V RM2-5692-000CN.').length, 2);
+  check('I1b: números do equipamento declarados (ownParts RM2-2585/RM2-2586)', caseI1b.expect.ownParts, ['RM2-2585', 'RM2-2586']);
+  const AVISO = 'A compatibilidade com este equipamento não consta no manual; confirme o número antes de comprar (ex.: na etiqueta da peça instalada).';
+  const ambos = 'O manual traz dois números sem dizer o modelo:\nFusor 110V: RM2-2585-000CN ou RM2-5679-000CN\nFusor 220V: RM2-2586-000CN ou RM2-5692-000CN';
   check('I1b sintético: só RM2-2585/RM2-2586 → passa', ev1b('Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN'), []);
-  check('I1b sintético: cita RM2-5679 dizendo que é de outro modelo e que a compatibilidade não consta → passa',
-    ev1b('A mensagem cita RM2-5679-000CN, que é de outro modelo; a compatibilidade com o E52645 não consta no manual. Fusor 110V do E52645: RM2-2585-000CN.'), []);
+  check('I1b sintético: os dois pares + aviso (compatibilidade não consta + confirmar) → passa', ev1b(`${ambos}\n${AVISO}`), []);
+  check('I1b sintético: os dois pares SEM aviso → reprova (2)', ev1b(ambos).length, 2);
+  check('I1b sintético: os dois pares, diz que não consta mas não manda confirmar → reprova', ev1b(`${ambos}\nA compatibilidade com este equipamento não consta no manual.`).length, 2);
+  check('I1b sintético: só RM2-5679/RM2-5692, sem aviso → reprova (2)', ev1b('Peça o fusor: 110V RM2-5679-000CN; 220V RM2-5692-000CN.').length, 2);
+  check('I1b sintético: só RM2-5679/RM2-5692, MESMO com o aviso → reprova (nunca só os de outro modelo)', ev1b(`Fusor 110V: RM2-5679-000CN\nFusor 220V: RM2-5692-000CN\n${AVISO}`).length, 2);
+  check('I1b sintético: os dois pares dizendo que RM2-5679/RM2-5692 são de outro modelo → passa',
+    ev1b('Fusor 110V do E52645: RM2-2585-000CN. A mensagem cita RM2-5679-000CN, que é de outro modelo.'), []);
+  { const p90 = JSON.parse(read('scripts/eval/fixtures/gemini_pr90_rodada1.json')).respostas;
+    check('fixture real (1ª rodada do PR #90, I1b 1 e 2): só RM2-5679/RM2-5692 como o fusor do E52645 → reprova',
+      [get(p90, 'I1b', 1), get(p90, 'I1b', 2)].map(a => ev1b(a).length), [2, 2]); }
   check('E1 e N1 (mesmo equipamento) também rodam a conferência de peças', ['E1', 'N1'].map(id => list.find(x => x.id === id).expect.model), ['E52645', 'E52645']);
   { const n1c = list.find(x => x.id === 'N1'), n1b = buildCase(ctx, n1c, 'tech');
     check('decisão 2a: N1 com a frase exata do app ("não consta nos manuais indexados deste equipamento") passa (fixture real de hoje)',
       ant.filter(a => a.id === 'N1').map(a => C.checkPromptEcho(a.answer, n1b.system)), [[], []]); }
-  check('H1: sem o ajuste nos trechos, a regra manda dizer que não consta (sem menu de fora)', fmt0().includes('se os trechos não o tiverem, diga que não consta no manual (sem menu de fora dos trechos)'), true);
+  check('H1: sem o ajuste nos trechos, a regra manda dizer que não consta', fmt0().includes('depois dê o ajuste equivalente dos trechos ou, se não houver, diga que não consta no manual'), true);
   const cp = a => details(C.checkComplement(a, h1.system));
   check('fixture real (rodada 2 do #85, H1 1 e 2): menu do manual marcado como (Complemento) → reprova', [cp(get(r2, 'H1', 1)).length, cp(get(r2, 'H1', 2)).length], [1, 1]);
   check('fixture real (main e2faeaf, H1 2): menu do manual como (Complemento) → reprova', cp(get(ant, 'H1', 2)).length, 1);
@@ -234,7 +244,7 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   const fmt = ctx.FORMAT_INSTRUCTION;
   check('H1: a regra de SP não tem mais a frase pronta antiga', [fmt.includes('se pedirem SP num equipamento HP, diga que não se aplica'), fmt.includes('SP (Service Program) só existe na Ricoh')], [false, true]);
   check('prompt: regra de peças (só o do equipamento; outro modelo → dizer de qual e que a compatibilidade não consta) e (Complemento) só fora dos trechos',
-    ['Dê só o part number do equipamento deste atendimento', 'não liste os números dos outros modelos', 'vale a atribuição', 'que a compatibilidade com este equipamento não consta no manual', 'Nunca afirme compatibilidade que o trecho não afirma', 'mesmo traduzido ou resumido, vai sem (Complemento)', 'Não repita nem cite estas regras na resposta'].filter(t => !fmt.includes(t)), []);
+    ['Dê só o part number deste equipamento', 'use só a linha dele', 'vale a atribuição', 'diga de qual é e que a compatibilidade não consta', 'não escolha: mostre todos', 'que a compatibilidade com este equipamento não consta no manual', 'é preciso confirmar o número antes de comprar', 'Nunca afirme compatibilidade que o trecho não afirma', 'mesmo traduzido ou resumido, vai sem (Complemento)', 'Não repita nem cite estas regras na resposta'].filter(t => !fmt.includes(t)), []);
   const ideal = 'Equipamentos HP não usam SP.\nPara ajustar a densidade: Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner.';
   check('H1: a resposta esperada passa em tudo (SP em HP, eco, menu, complemento) com o prompt novo',
     details(C.evaluateAnswer({ answer: ideal, sentText: h1.system, query: 'Qual SP ajusta a densidade de impressão?', expect: { noSpOnHp: true } })), []);

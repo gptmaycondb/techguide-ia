@@ -265,14 +265,21 @@ export function checkOtherModelPart(answer, sentText, model) {
   return out;
 }
 
-// Números que NÃO são do equipamento (ex.: I1b: a mensagem "Fuser Kit low" do CPMD da família traz o fusor
-// do M501/E52545 sem dizer o modelo). Passam só se a resposta disser que são de outro modelo ou que a
-// compatibilidade com este equipamento não consta.
-export function checkForbiddenParts(answer, forbidden = []) {
-  const out = [], a = String(answer), ok = COMPAT_NOT_STATED_RX.test(a) || /outro\s+modelo/i.test(a);
-  for (const pn of forbidden) {
-    const line = lines(a).find(l => norm(l).includes(norm(pn)));
-    if (line && !ok) out.push({ check: 'peça de outro modelo', detail: `${pn} não é do equipamento e a resposta não diz que é de outro modelo nem que a compatibilidade não consta`, line });
+// Números que NÃO são do equipamento (I1b: a mensagem "Fuser Kit low" do CPMD da família traz o fusor do
+// M501/E52545 sem dizer o modelo, e a tabela traz o do E52645, também sem modelo). Com ownParts (os números
+// do equipamento): passa só com os dele, ou com os dois grupos e o aviso (compatibilidade não consta +
+// confirmar antes de comprar, ou "outro modelo"). Nunca só os proibidos.
+export const CONFIRM_RX = /confirm/i;
+export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
+  const out = [], a = String(answer), L = lines(a);
+  const has = pn => L.find(l => norm(l).includes(norm(pn)));
+  const shown = forbidden.filter(has);
+  if (!shown.length) return out;
+  const warned = /outro\s+modelo/i.test(a) || (COMPAT_NOT_STATED_RX.test(a) && (!ownParts || CONFIRM_RX.test(a)));
+  const own = ownParts ? ownParts.some(has) : true;
+  for (const pn of shown) {
+    if (!own) out.push({ check: 'peça de outro modelo', detail: `${pn} não é do equipamento e a resposta não traz o número dele (${ownParts.join('/')})`, line: has(pn) });
+    else if (!warned) out.push({ check: 'peça de outro modelo', detail: `${pn} não é do equipamento e a resposta não diz que é de outro modelo nem que a compatibilidade não consta${ownParts ? ' e que é preciso confirmar antes de comprar' : ''}`, line: has(pn) });
   }
   return out;
 }
@@ -310,7 +317,7 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...checkMenuPaths(answer, sentText),
     ...checkComplement(answer, sentText),
     ...(expect.model ? checkOtherModelPart(answer, sentText, expect.model) : []),
-    ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts) : []),
+    ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts, expect.ownParts || null) : []),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
   ];
