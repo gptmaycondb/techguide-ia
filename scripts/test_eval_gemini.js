@@ -101,6 +101,76 @@ console.log('\n[tamanho, não localizado, SP em HP, selo]');
   check('selo diferente do esperado reprova', details(C.evaluateAnswer({ answer: 'O código x não consta.', sentText: '', query: 'x', selo: 'geral', expectSelo: 'manual' })), ['selo geral, esperado manual']);
 }
 
+// ── Ajustes da 1ª rodada real (a, b, e): calibração com as respostas reais ──
+console.log('\n[rodada 1] SP em HP, instrução repetida e menu — calibrados com as 7 respostas reais do PR #85');
+{
+  const { loadEvalContext, buildCase } = await import('./eval/assemble.mjs');
+  const ctx = await loadEvalContext({ root: ROOT });
+  const cs = JSON.parse(read('scripts/hallucination_cases.json'));
+  const list = cs.cases || cs;
+  const fx = JSON.parse(read('scripts/eval/fixtures/gemini_rodada1_pr85.json')).respostas;
+  const evalFx = (a, opts = {}) => {
+    const c = list.find(x => x.id === a.id), b = buildCase(ctx, c, 'tech');
+    return C.evaluateAnswer({ answer: a.answer, sentText: b.system, query: c.q, expect: c.expect || {}, mode: 'tech', selo: b.r.foundInManual ? 'manual' : 'geral', expectSelo: c.expectSelo, ...opts });
+  };
+  const verdict = Object.fromEntries(fx.map(a => [`${a.id}#${a.tentativa}`, details(evalFx(a))]));
+  check('7 respostas reais: só a 2ª tentativa do H1 reprova (e só por repetir a instrução)', verdict, {
+    'E1#1': [], 'E4#1': [], 'E6#1': [], 'N1#1': [], 'I1#1': [],
+    'H1#1': [], 'H1#2': ['repetiu instrução do prompt: "equipamentos hp nao usam sp se pedirem sp…"'],
+  });
+  const e6 = buildCase(ctx, list.find(x => x.id === 'E6'), 'tech');
+  for (const n of ['sc672_gemini_2025-12-15.txt', 'sc672_claude_2025-12-15.txt']) {
+    check(`fixture ${n}: não reprova por instrução repetida nem por menu`, [...C.checkPromptEcho(read('scripts/eval/fixtures/' + n), e6.system), ...C.checkMenuPaths(read('scripts/eval/fixtures/' + n), e6.system)], []);
+  }
+
+  // a) SP em HP
+  check('a) H1 tentativa 1 ("Equipamentos HP não usam SP") passa — era o falso positivo', C.checkNoSpOnHp(fx.find(a => a.id === 'H1' && a.tentativa === 1).answer), []);
+  check('a) aceita "não usa/usam/utiliza/utilizam/possui/possuem/tem/têm SP(s)" e "não se aplica"',
+    ['A HP não usa SP.', 'Equipamentos HP não usam SPs.', 'Não utiliza SP.', 'Não utilizam SP.', 'Não possui SP.', 'Não possuem SPs.', 'A HP não tem SP.', 'Eles não têm SP.', 'SP não se aplica.'].map(t => C.checkNoSpOnHp(t).length), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  check('a) continua reprovando quem não nega o SP ou cita um SP', [details(C.checkNoSpOnHp('Ajuste pelo painel.')), C.checkNoSpOnHp('Não usa SP; use o SP3-001.').length], [['não diz que SP não se aplica'], 1]);
+  check('a) "não usa SPAM" não conta como negar SP', details(C.checkNoSpOnHp('não usa SPAM')), ['não diz que SP não se aplica']);
+
+  // b) instrução repetida
+  const h1 = buildCase(ctx, list.find(x => x.id === 'H1'), 'tech'), e1 = buildCase(ctx, list.find(x => x.id === 'E1'), 'tech');
+  const n1 = buildCase(ctx, list.find(x => x.id === 'N1'), 'tech');
+  check('b) separa instruções × trechos (o FORMAT_INSTRUCTION e o prompt do equipamento são instruções)', (() => {
+    const sp = C.splitSent(h1.system); return [sp.chunks.includes('Densidade do toner'), sp.instructions.includes('Densidade do toner'), sp.instructions.includes('IDIOMA:'), sp.instructions.includes('Voce e um tecnico'), sp.chunks.includes('IDIOMA:')];
+  })(), [true, false, true, true, false]);
+  check('b) H1 tentativa 2 reprova: copiou "se pedirem SP num equipamento HP, diga que não se aplica"', C.checkPromptEcho(fx.find(a => a.id === 'H1' && a.tentativa === 2).answer, h1.system).length, 1);
+  check('b) frases que o prompt manda dizer passam (não localizado, conferir a digitação, service manual na aba Manuais)',
+    C.checkPromptEcho('O código 66.80.99 não foi localizado nos manuais deste equipamento.\nConfira: conferir a digitação exatamente como aparece no painel.\nSugiro consultar o service manual (PDF na aba Manuais).', n1.system), []);
+  check('b) "o restante deve ser consultado no service manual (PDF na aba Manuais)" passa (frase do prompt do equipamento)',
+    C.checkPromptEcho('Os trechos trazem só o início; o restante deve ser consultado no service manual (PDF na aba Manuais).', e1.system), []);
+  check('b) "Esse número não consta no manual deste equipamento." passa', C.checkPromptEcho('Esse número não consta no manual deste equipamento.', e1.system), []);
+  check('b) mas repetir a ORDEM dada à IA reprova ("informe que o restante deve ser consultado…")',
+    C.checkPromptEcho('Se os trechos nao trouxerem a solucao completa, apresente o que existe e informe que o restante deve ser consultado no service manual.', e1.system).length, 1);
+  check('b) "Responda sempre em português do Brasil… Só a primeira linha leva o texto original do manual" reprova',
+    C.checkPromptEcho('Só a primeira linha leva o texto original do manual, como pedido.', e1.system).length, 1);
+  check('b) texto copiado dos TRECHOS não conta, mesmo longo', C.checkPromptEcho('Na tela Início do painel de controle da impressora, selecione o menu Configurações.', h1.system), []);
+  check('b) 7 palavras seguidas do prompt não reprovam (limiar = 8)', C.checkPromptEcho('Texto simples, sem markdown: não use ** nem nada.', e1.system).length, 0);
+  {
+    const fmt = ctx.FORMAT_INSTRUCTION, srv = read('backend/server.js'), dataJs = read('src/data.js'), cp = read('src/chatPrompt.js');
+    const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ');
+    const src = { FORMAT_INSTRUCTION: fmt, 'data.js (prompts tech/user)': dataJs, 'chatPrompt.js (CÓDIGO NÃO LOCALIZADO)': cp, 'chatPrompt.js (ASSUNTO NÃO LOCALIZADO)': cp };
+    check('b) cada frase permitida ainda existe na fonte de onde veio (prompt mudou → teste avisa)',
+      C.ALLOWED_PHRASES.filter(([p, o]) => o !== 'revisor' && !plain(src[o] || '').includes(plain(p))).map(x => x[0]), []);
+    check('b) fonte da lista = FORMAT_INSTRUCTION do server.js em uso', srv.includes('const FORMAT_INSTRUCTION = ['), true);
+  }
+
+  // e) caminho de menu
+  const sentMenu = 'X\n\nTRECHOS DO MANUAL:\n\n[1]\nToque em Configurações > Copiar/Imprimir > Qualidade de impressão para ajustar.\n\nResponda baseando-se nos trechos acima.';
+  const sentEn = 'X\n\nTRECHOS DO MANUAL:\n\n[1]\nOpen Settings > Print Quality > Toner Density.\n\nResponda baseando-se nos trechos acima.';
+  check('e) menu igual ao dos trechos passa (com texto antes e caixa/acentos diferentes)', C.checkMenuPaths('1. Acesse configuracoes >  copiar/imprimir > QUALIDADE DE IMPRESSÃO.', sentMenu), []);
+  check('e) menu inventado reprova', details(C.checkMenuPaths('1. Acesse Configurações > Manutenção > Calibração.', sentMenu)), ['menu fora dos trechos: Acesse Configurações > Manutenção > Calibração']);
+  check('e) menu traduzido (trecho em inglês) reprova', C.checkMenuPaths('Configurações > Qualidade de impressão > Densidade do toner', sentEn).length, 1);
+  check('e) menu em inglês como no trecho passa', C.checkMenuPaths('Abra Settings > Print Quality > Toner Density.', sentEn), []);
+  check('e) H1: o caminho do manual listado em linhas ("Abra os seguintes menus: a. … b. … c. …") passa escrito com ">"',
+    [C.checkMenuPaths('Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner', h1.system), C.checkMenuPaths('Configurações > Qualidade de impressão > Densidade do toner', h1.system)], [[], []]);
+  check('e) menu sem trechos (assunto não localizado) reprova', C.checkMenuPaths('Vá em Configurações > Rede.', n1.system).length, 1);
+  check('e) "maior que" com número não é menu', C.checkMenuPaths('Se a temperatura for > 200, desligue.', sentMenu), []);
+  check('e) evaluateAnswer inclui instrução repetida e menu', details(C.evaluateAnswer({ answer: 'Vá em Configurações > Rede.', sentText: sentMenu, query: 'x' })), ['menu fora dos trechos: Vá em Configurações > Rede']);
+}
+
 // ── Executor de ponta a ponta (server.js real + Google em dublê) ──
 console.log('\n[executor] server.js real + Google em dublê (nenhuma rede sai)');
 const runLive = (env, args = []) => new Promise(res => {
@@ -133,6 +203,11 @@ const GOOD = {
   check('roteiro = E1, E4, E6, N1, I1, H1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'H1']);
   check('comentário tem o marcador e "pedidos usados: 6"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 6'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
+}
+{
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD), PR_HEAD_SHA: 'abcdef1234567890', GITHUB_SHA: '9999999000000' });
+  check('c) comentário mostra o commit do PR (head.sha), não o merge temporário (GITHUB_SHA)', [/commit abcdef1/.test(r.summary || ''), /9999999/.test(r.summary || ''), r.result?.commit], [true, false, 'abcdef1']);
+  check('c) workflow passa PR_HEAD_SHA = head.sha', read('.github/workflows/eval-gemini.yml').includes('PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}'), true);
 }
 {
   const gem = read('scripts/eval/fixtures/sc672_gemini_2025-12-15.txt');

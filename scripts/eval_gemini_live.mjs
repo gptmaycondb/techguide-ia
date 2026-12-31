@@ -65,7 +65,8 @@ function emit(summary, result, code) {
 
 const serverSrc = readFileSync(join(ROOT, 'backend/server.js'), 'utf8');
 const MODEL = (/const GEMINI_MODEL\s*=\s*process\.env\.GEMINI_MODEL\s*\|\|\s*'([^']+)'/.exec(serverSrc) || [])[1] || '?';
-const COMMIT = (process.env.GITHUB_SHA || '').slice(0, 7);
+// Commit do PR (head.sha); GITHUB_SHA num pull_request é o merge temporário (ex.: 8bbae03 na 1ª rodada).
+const COMMIT = (process.env.PR_HEAD_SHA || process.env.GITHUB_SHA || '').slice(0, 7);
 const header = (title, extra = '') => `${MARKER}\n### ${title}\nmodelo: ${MODEL} (padrão do código) · conjunto: ${SET}${COMMIT ? ` · commit ${COMMIT}` : ''}${extra}\n`;
 
 if (!KEY) {

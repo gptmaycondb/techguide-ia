@@ -111,6 +111,8 @@ jobs:
       - name: Rodar a avaliação (Gemini real)
         env:
           GEMINI_EVAL_KEY: ${{ secrets.GEMINI_EVAL_KEY }}
+          # Commit do PR (head), não o commit de merge temporário que o GitHub monta (GITHUB_SHA).
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CONJUNTO: ${{ inputs.conjunto || 'roteiro' }}
         run: node scripts/eval_gemini_live.mjs --set "$CONJUNTO" --out eval-out
 

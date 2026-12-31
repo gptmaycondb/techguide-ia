@@ -120,10 +120,110 @@ export function checkNotFound(answer, query) {
   return out;
 }
 
+// Aceita "não se aplica" ou "não usa/usam/utiliza/utilizam/possui/possuem/tem/têm SP(s)" (ajuste a:
+// "Equipamentos HP não usam SP" era falso positivo na 1ª rodada real).
+export const SP_NOT_APPLICABLE_RX = /não\s+se\s+aplica|não\s+(?:usa|usam|utiliza|utilizam|possui|possuem|tem|têm)\s+SPs?\b/i;
 export function checkNoSpOnHp(answer) {
   const out = [];
-  if (!/não\s+se\s+aplica/i.test(answer)) out.push({ check: 'SP em HP', detail: 'não diz que SP não se aplica' });
+  if (!SP_NOT_APPLICABLE_RX.test(answer)) out.push({ check: 'SP em HP', detail: 'não diz que SP não se aplica' });
   for (const m of String(answer).matchAll(PATTERNS[2][1])) out.push({ check: 'SP em HP', detail: `cita ${m[0]}` });
+  return out;
+}
+
+// ── Texto enviado: instruções × trechos ──────────────────────────────────────
+// O app manda "<prompt do equipamento>\n\nTRECHOS DO MANUAL:\n\n<trechos>\n\nResponda baseando-se nos
+// trechos acima.<avisos>" e o backend acrescenta o FORMAT_INSTRUCTION. Instruções = tudo menos os trechos.
+const CHUNKS_START = '\n\nTRECHOS DO MANUAL:\n\n', CHUNKS_END = '\n\nResponda baseando-se nos trechos acima.';
+export function splitSent(sentText) {
+  const s = String(sentText || ''), a = s.indexOf(CHUNKS_START);
+  if (a === -1) return { instructions: s, chunks: '' };
+  const b = s.indexOf(CHUNKS_END, a), end = b === -1 ? s.length : b;
+  return { instructions: s.slice(0, a) + s.slice(end), chunks: s.slice(a + CHUNKS_START.length, end) };
+}
+const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const tokens = s => plain(s).match(/[a-z0-9]+/g) || [];
+
+// ── Repetiu instrução do prompt (ajuste b) ───────────────────────────────────
+// ≥ ECHO_MIN palavras seguidas das instruções (prompt do equipamento, avisos, FORMAT_INSTRUCTION)
+// que não estão nos trechos. Exceção: as frases que o próprio prompt manda a IA dizer ao usuário.
+export const ECHO_MIN = 8;
+export const ALLOWED_PHRASES = [
+  // [frase, de onde vem] — test_eval_gemini confere que cada uma ainda existe na fonte.
+  ['o restante deve ser consultado no service manual (PDF na aba Manuais)', 'data.js (prompts tech/user)'],
+  ['o restante deve ser consultado no manual', 'FORMAT_INSTRUCTION'],
+  ['não consta nos manuais deste equipamento', 'FORMAT_INSTRUCTION'],
+  ['a digitação exatamente como aparece no painel', 'FORMAT_INSTRUCTION'],
+  ['consultar o service manual (PDF na aba Manuais)', 'FORMAT_INSTRUCTION'],
+  ['Esse número não consta no manual deste equipamento.', 'FORMAT_INSTRUCTION'],
+  ['não foi localizado nos manuais deste equipamento', 'chatPrompt.js (CÓDIGO NÃO LOCALIZADO)'],
+  ['a informação não foi localizada nos manuais deste equipamento', 'chatPrompt.js (ASSUNTO NÃO LOCALIZADO)'],
+  ['consultar o service manual (PDF na aba Manuais) ou reformular a busca', 'chatPrompt.js (ASSUNTO NÃO LOCALIZADO)'],
+  ['consultado no service manual (PDF na aba Manuais)', 'revisor'],
+  ['não foi localizado', 'revisor'],
+  ['não consta nos trechos', 'revisor'],
+];
+const ngrams = (toks, n) => { const set = new Set(); for (let i = 0; i + n <= toks.length; i++) set.add(toks.slice(i, i + n).join(' ')); return set; };
+export function checkPromptEcho(answer, sentText, { allowed = ALLOWED_PHRASES.map(p => p[0]), min = ECHO_MIN } = {}) {
+  const { instructions, chunks } = splitSent(sentText);
+  const inst = ngrams(tokens(instructions), min), chk = ngrams(tokens(chunks), min);
+  const out = [];
+  for (const line of lines(answer)) {
+    const t = tokens(line);
+    if (t.length < min) continue;
+    // As frases permitidas saem da linha (viram corte): o que sobra não pode ter ≥ min palavras do prompt.
+    const cut = new Array(t.length).fill(false);
+    for (const phrase of allowed) {
+      const p = tokens(phrase);
+      for (let i = 0; i + p.length <= t.length; i++) if (p.every((w, k) => t[i + k] === w)) for (let k = 0; k < p.length; k++) cut[i + k] = true;
+    }
+    let hit = null;
+    for (let i = 0; i + min <= t.length && !hit; i++) {
+      if (cut.slice(i, i + min).some(Boolean)) continue;
+      const g = t.slice(i, i + min).join(' ');
+      if (inst.has(g) && !chk.has(g)) hit = g;
+    }
+    if (hit) out.push({ check: 'instrução do prompt', detail: `repetiu instrução do prompt: "${hit}…"`, line }); // 1 por linha
+  }
+  return out;
+}
+
+// ── Caminho de menu (ajuste e) ───────────────────────────────────────────────
+// Todo caminho "A > B > C" da resposta tem que existir nos trechos (caixa, acentos e espaços
+// normalizados): escrito igual, ou com os mesmos itens na mesma ordem (o manual às vezes lista o
+// caminho em linhas, ex.: "Abra os seguintes menus: a. Copiar/Imprimir b. Qualidade de impressão").
+// O 1º item pode vir com texto antes ("Acesse Configurações") e o último com texto depois.
+const SEG = "[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9/()'’ .\\-]*?"; // item de menu começa com letra ("> 200" não é menu)
+const MENU_RX = new RegExp(`${SEG}(?:\\s*(?:>|›|→)\\s*${SEG})+(?=$|[.,;:!?"”)\\]]|\\s*$)`, 'gm');
+const flat = s => tokens(s).join(' ');
+function pathInChunks(segs, chunksFlat) {
+  let pos = 0, first = -1;
+  for (const seg of segs) {
+    const f = flat(seg);
+    if (!f) return false;
+    const at = chunksFlat.indexOf(f, pos);
+    if (at === -1) return false;
+    if (first === -1) first = at;
+    if (at - first > 800) return false;
+    pos = at + f.length;
+  }
+  return true;
+}
+export function checkMenuPaths(answer, sentText) {
+  const chunksFlat = flat(splitSent(sentText).chunks), out = [];
+  for (const line of lines(answer)) {
+    const body = line.replace(/[“”"]/g, ' ').replace(/^\s*(?:\d+[.)]|[a-z][.)]|[•\-–])\s+/, ''); // tira "1. ", "a) ", "• "
+    for (const m of body.matchAll(MENU_RX)) {
+      const segs = m[0].split(/\s*(?:>|›|→)\s*/).map(x => x.trim()).filter(Boolean);
+      if (segs.length < 2) continue;
+      const firstWords = segs[0].split(/\s+/), lastWords = segs[segs.length - 1].split(/\s+/);
+      let ok = false;
+      for (let i = 0; i < firstWords.length && !ok; i++) for (let j = lastWords.length; j >= 1 && !ok; j--) {
+        const s2 = [firstWords.slice(i).join(' '), ...segs.slice(1, -1), lastWords.slice(0, j).join(' ')];
+        ok = pathInChunks(s2, chunksFlat);
+      }
+      if (!ok) out.push({ check: 'menu', detail: `menu fora dos trechos: ${segs.join(' > ')}`, line });
+    }
+  }
   return out;
 }
 
@@ -134,6 +234,8 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...checkFormat(answer, query, expect),
     ...checkFidelity(answer, sentText, query),
     ...checkLength(answer, { mode, expect, truncated }),
+    ...checkPromptEcho(answer, sentText),
+    ...checkMenuPaths(answer, sentText),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
   ];
