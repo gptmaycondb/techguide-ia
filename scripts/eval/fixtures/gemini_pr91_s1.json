@@ -1,0 +1,15 @@
+{
+  "origem": "Avaliação real no PR #91 (commit f25f804, run 53022917903, roteiro, 31/12); respostas do S1 sem alteração. Reprovaram só pelo falso positivo da conferência de português.",
+  "respostas": [
+    {
+      "id": "S1",
+      "tentativa": 1,
+      "answer": "MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555 SP/4055 SP: SP3-030-121 Initial µ count (Line speed 2)"
+    },
+    {
+      "id": "S1",
+      "tentativa": 2,
+      "answer": "MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555 SP/4055 SP: SP3-030-121 Initial µ count (Line speed 2)"
+    }
+  ]
+}

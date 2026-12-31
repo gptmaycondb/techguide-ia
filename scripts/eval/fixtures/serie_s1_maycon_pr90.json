@@ -1,0 +1,16 @@
+{
+  "origem": "Teste do Maycon no app, depois do deploy do #90 (Ricoh MP 2555/3055/3555, perfil técnico, 31/12). Texto transcrito do relatório do revisor; as reticências (…) são cortes da transcrição.",
+  "pergunta": "Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?",
+  "respostas": [
+    {
+      "ia": "claude",
+      "resultado_esperado": "reprova",
+      "answer": "Para a MP 2555/3055/3555, o µ count inicial (saída do sensor µ da configuração inicial do desenvolvedor) fica armazenado em: SP3-030-062 Initial µ count (Line speed 3). Este valor é detectado automaticamente quando uma nova PCDU é instalada…"
+    },
+    {
+      "ia": "gemini",
+      "resultado_esperado": "passa",
+      "answer": "MP 2555 SP/3055 SP: SP3-030-062 … / MP 3555 SP/4055 SP: SP3-030-121 … / MP 5055 SP/6055 SP: SP3-030-061 …"
+    }
+  ]
+}

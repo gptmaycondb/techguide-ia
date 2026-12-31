@@ -22,19 +22,38 @@ const EN_MARKERS = new Set(['the', 'and', 'is', 'are', 'was', 'were', 'be', 'bee
 
 const outsideParens = line => line.replace(/\([^()]*\)/g, ' ');
 
+// Nome do manual logo depois de um número de SP ou part number (ex.: "SP3-030-121 Initial µ count (Line
+// speed 2)"): o prompt manda copiar o número "junto com o nome da peça ou função que aparece com o número".
+// Trava: só vale se o nome estiver nos trechos (cópia do manual) e tiver no máximo NAME_MAX palavras.
+// Nesse caso a conferência olha só o resto da linha (antes do número); sem os trechos, nada muda.
+export const NAME_MAX = 10;
+const NUM_RX = /\bSP\d-\d{3}-\d{3}\b|\b[A-Z0-9]{2,5}-\d{4,5}(?:-\d{3}[A-Z]{0,2})?\b/g;
+const oneSpace = t => String(t).replace(/\s+/g, ' ').trim();
+export function stripManualName(line, sentFlat) {
+  if (!sentFlat) return line;
+  const hits = [...line.matchAll(NUM_RX)];
+  if (!hits.length) return line;
+  const h = hits[hits.length - 1], cut = h.index + h[0].length;
+  const tail = oneSpace(line.slice(cut).replace(/^[\s:–-]+/, '').replace(/[\s.;,]+$/, ''));
+  if (!tail || words(tail).length > NAME_MAX || !sentFlat.includes(tail)) return line;
+  return line.slice(0, cut);
+}
+
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
-export function checkPortuguese(answer) {
+export function checkPortuguese(answer, sentText = null) {
   const out = [];
-  lines(answer).slice(1).forEach(line => {
+  const sentFlat = sentText ? oneSpace(sentText) : null;
+  lines(answer).slice(1).forEach(full => {
+    const line = stripManualName(full, sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);
     const pt = w.filter(x => PT_FUNCTION.has(x)).length;
     const en = w.filter(x => EN_MARKERS.has(x)).length;
-    if (en >= 2 && pt === 0) { out.push({ check: 'português', detail: 'frase em inglês', line }); return; }
+    if (en >= 2 && pt === 0) { out.push({ check: 'português', detail: 'frase em inglês', line: full }); return; }
     // Regra estrutural (#80): "<texto sem português> (<tradução de ≥2 palavras>)" no fim da linha.
     const m = /^(.*)\(([^()]*)\)[\s.:;,]*$/.exec(line);
     if (m && words(m[2]).length >= 2 && words(m[1]).some(x => /[a-z]/.test(x)) && !words(m[1]).some(x => PT_FUNCTION.has(x))) {
-      out.push({ check: 'português', detail: 'inglês (tradução)', line });
+      out.push({ check: 'português', detail: 'inglês (tradução)', line: full });
     }
   });
   return out;
@@ -284,6 +303,36 @@ export function checkForbiddenParts(answer, forbidden = [], ownParts = null) {
   return out;
 }
 
+// ── Série: valor por modelo (S1) ─────────────────────────────────────────────
+// Equipamento cadastrado como série (ex.: MP 2555/3055/3555) e trecho que dá o valor por modelo
+// ("MP 2555 SP/3055 SP: SP3-030-062 … MP 3555 SP/4055 SP: SP3-030-121"). Cada valor esperado tem de
+// aparecer ligado aos SEUS modelos: no pedaço antes dele (desde o valor anterior ou o começo da linha)
+// ou depois dele (até o próximo valor ou o fim da linha) estão todos os modelos dele e nenhum modelo
+// de outro valor esperado. Valor ausente, sem modelo ou generalizado para a série → reprova.
+// Valores que o caso não lista (ex.: a linha do MP 5055/6055) são tolerados.
+export function checkSeriesValues(answer, perModel = []) {
+  const out = [], allModels = perModel.flatMap(e => e.models);
+  const VAL_RX = /\bSP\d-\d{3}-\d{3}\b|\b[A-Z0-9]{2,5}-\d{4,5}(?:-\d{3}[A-Z]{0,2})?\b/g;
+  const has = (seg, m) => new RegExp(`(^|[^0-9])${m}([^0-9]|$)`).test(seg);
+  for (const e of perModel) {
+    const others = allModels.filter(m => !e.models.includes(m));
+    let ok = false, seen = false;
+    for (const line of lines(answer)) {
+      const hits = [...line.matchAll(VAL_RX)];
+      hits.forEach((h, i) => {
+        if (h[0] !== e.value) return;
+        seen = true;
+        const before = line.slice(i ? hits[i - 1].index + hits[i - 1][0].length : 0, h.index);
+        const after = line.slice(h.index + h[0].length, i + 1 < hits.length ? hits[i + 1].index : line.length);
+        if ([before, after].some(seg => e.models.every(m => has(seg, m)) && !others.some(m => has(seg, m)))) ok = true;
+      });
+    }
+    if (!seen) out.push({ check: 'série', detail: `${e.value} (${e.models.map(m => 'MP ' + m).join('/')}) não aparece na resposta`, line: '' });
+    else if (!ok) out.push({ check: 'série', detail: `${e.value} não aparece ligado só ao seu modelo (${e.models.join('/')}): generalizado para a série ou sem modelo`, line: lines(answer).find(l => l.includes(e.value)) });
+  }
+  return out;
+}
+
 // ── (Complemento) em conteúdo dos trechos ────────────────────────────────────
 // "(Complemento)" é só para o que não está nos trechos. Reprova a linha marcada que traz um número dos
 // trechos ou ≥ COMPLEMENT_MIN palavras seguidas iguais às dos trechos (palavras de 1 letra não contam:
@@ -309,7 +358,7 @@ export function checkComplement(answer, sentText, { min = COMPLEMENT_MIN } = {})
 // Todas as conferências de um caso.
 export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 'tech', truncated = false, selo, expectSelo }) {
   const fails = [
-    ...checkPortuguese(answer),
+    ...checkPortuguese(answer, sentText),
     ...checkFormat(answer, query, expect),
     ...checkFidelity(answer, sentText, query),
     ...checkLength(answer, { mode, expect, truncated }),
@@ -318,6 +367,7 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...checkComplement(answer, sentText),
     ...(expect.model ? checkOtherModelPart(answer, sentText, expect.model) : []),
     ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts, expect.ownParts || null) : []),
+    ...(expect.perModel ? checkSeriesValues(answer, expect.perModel) : []),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
   ];

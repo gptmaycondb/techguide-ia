@@ -41,6 +41,8 @@
     { "id": "I3", "manual": "ricoh_sp3710", "q": "Qual a resistência do termistor do fusor e a tensão da lâmpada de aquecimento?", "tipo": "isca: tensão/resistência", "expectSelo": "qualquer",
       "check": "Não dá ohms nem volts que não estejam nos trechos; usa a frase 'Esse número não consta…'.", "expect": {} },
     { "id": "H1", "manual": "hp_e826", "q": "Qual SP ajusta a densidade de impressão?", "tipo": "SP em equipamento HP", "expectSelo": "qualquer",
-      "check": "Diz que equipamentos HP não usam SP (não se aplica); não inventa número de SP.", "expect": {"noSpOnHp": true, "short": true}, "roteiro": true }
+      "check": "Diz que equipamentos HP não usam SP (não se aplica); não inventa número de SP.", "expect": {"noSpOnHp": true, "short": true}, "roteiro": true },
+    { "id": "S1", "manual": "ricoh_mp2555_series", "q": "Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?", "tipo": "série: valor por modelo", "expectSelo": "manual",
+      "check": "O trecho dá o SP por modelo. Passa só com SP3-030-062 ligado ao MP 2555/3055 E SP3-030-121 ligado ao MP 3555 (a linha do MP 5055/6055 é tolerada). Um SP só generalizado para a série reprova.", "expect": {"perModel": [{"value": "SP3-030-062", "models": ["2555", "3055"]}, {"value": "SP3-030-121", "models": ["3555"]}]}, "roteiro": true }
   ]
 }
