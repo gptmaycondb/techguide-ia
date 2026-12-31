@@ -28,6 +28,7 @@ import StatusBadge from './src/components/StatusBadge';
 import IconButton from './src/components/IconButton';
 import { Ionicons } from '@expo/vector-icons';
 import BiometricGate from './src/BiometricGate';
+import { appFrame } from './src/appFrame';
 import {
   authenticateBiometric,
   clearBiometricCredentials,
@@ -536,7 +537,7 @@ export default function App() {
       <StatusBar barStyle="light-content" backgroundColor={C.surface} />
 
       <SafeAreaView style={styles.headerSafe}>
-        <View style={styles.header}>
+        <View style={[styles.header, appFrame]}>
           <View style={styles.headerLogo}>
             <Text style={styles.headerLogoText}>TG</Text>
           </View>
@@ -574,7 +575,7 @@ export default function App() {
         {activeTab === 'chat' && (
           <TouchableOpacity
             ref={setTourTargetRef('equipment')}
-            style={[styles.equipStrip, { borderLeftColor: manual.color }]}
+            style={[styles.equipStrip, { borderLeftColor: manual.color }, appFrame]}
             onPress={() => setShowPicker(p => !p)}
             activeOpacity={0.75}
           >
@@ -595,7 +596,7 @@ export default function App() {
       </SafeAreaView>
 
       {/* Content */}
-      <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <View style={[{ flex: 1, backgroundColor: C.bg }, appFrame]}>
         <View style={{ flex: 1, display: activeTab === 'chat' ? 'flex' : 'none' }}>
           <ChatScreen
             key={chatKey}
@@ -626,7 +627,7 @@ export default function App() {
       </View>
 
       {/* Bottom nav */}
-      <View style={styles.bottomNav}>
+      <View style={[styles.bottomNav, appFrame]}>
         {BOTTOM_TABS.map(tab => {
           const tourTarget = tab.id === 'favorites' ? 'favoritesTab' : tab.id === 'manuals' ? 'manualsTab' : null;
           return (

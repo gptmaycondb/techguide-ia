@@ -275,6 +275,12 @@ Sem `url`, o card aparece como "⏳ Em breve".
 | Arquivo web | Par nativo | O que muda na web | Por quê |
 |---|---|---|---|
 | `src/appAlert.web.js` | `src/appAlert.js` (Alert do React Native) | Aviso vira `window.alert`; confirmação (cancelar + ação) vira `window.confirm` | O `Alert.alert` do react-native-web é uma função vazia: avisos e confirmações (apagar mensagem, limpar conversa) sumiriam |
+| `src/batch.web.js` | `src/batch.js` (`unstable_batchedUpdates` do React Native) | Usa o `unstable_batchedUpdates` do `react-dom` | O react-native-web não tem essa função; sem ela, cada pedaço do streaming viraria uma renderização (resposta longa travaria) |
+| `src/secureStore.web.js` | `src/secureStore.js` (repasse do `expo-secure-store`) | Sessão no `sessionStorage` ("Manter conectado" desmarcado: some ao fechar a aba) ou no `localStorage` (marcado); **senha nunca é guardada** | O `expo-secure-store` não funciona no navegador (o módulo web dele é vazio) |
+| `src/loginPolicy.web.js` | `src/loginPolicy.js` ("Lembrar senha", marcado, guarda a senha no Keystore) | "Manter conectado", **desmarcado**; nunca guarda senha; sem marcar, não guarda e-mails recentes | Navegador pode ser compartilhado; senha não vai para armazenamento do navegador |
+| `src/manualAccess.web.js` | `src/manualAccess.js` (baixa o PDF e abre no leitor do aparelho) | "↗ Abrir no Drive": abre a página do arquivo no Google Drive numa aba nova; sem download nem offline | O navegador não tem o `expo-file-system` (decisão 4 do plano web) |
+| `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o assistente, o tour e o menu se posicionam pela janela inteira |
+| `app.config.js` (`TG_WEB_BASE_URL`) | — (o APK não define a variável) | `baseUrl` `/techguide-ia` só no export web | O GitHub Pages serve o site em `/techguide-ia/`; no APK o `baseUrl` mudaria o endereço das imagens embutidas |
 <!-- tabela-web:fim -->
 
 ---

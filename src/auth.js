@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from './secureStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const FIREBASE_API_KEY = 'AIzaSyAMZXXVH3b4KIMLOOe7UNAzBFgRTAfdDMk';

@@ -121,7 +121,10 @@ const sources = Object.fromEntries(appFiles.map(f => [f, read(f)]));
 // ── Arquivos .web.js: par nativo + tabela ──
 console.log('\n[.web.js] par nativo com os mesmos nomes + tabela "o que é diferente na web"');
 {
-  const exportsOf = s => [...s.matchAll(/export\s+(?:async\s+)?(?:function|const|let)\s+([A-Za-z0-9_$]+)/g)].map(m => m[1]).sort();
+  const exportsOf = s => [
+    ...[...s.matchAll(/export\s+(?:async\s+)?(?:function|const|let)\s+([A-Za-z0-9_$]+)/g)].map(m => m[1]),
+    ...[...s.matchAll(/export\s*\{([^}]*)\}/g)].flatMap(m => m[1].split(',').map(x => x.trim().split(/\s+as\s+/).pop()).filter(Boolean)),
+  ].sort();
   const webFiles = srcFiles.filter(f => f.endsWith('.web.js'));
   check('existe ao menos 1 arquivo .web.js', webFiles.length > 0, true);
   for (const web of webFiles) {
@@ -150,6 +153,81 @@ console.log('\n[.web.js] par nativo com os mesmos nomes + tabela "o que é difer
   check('as duas tabelas são idênticas', tA === tC, true);
   const notListed = webFiles.filter(f => !(tA || '').includes('`' + f + '`'));
   check('todo src/*.web.js está na tabela', notListed, []);
+}
+
+// ── Módulos só da web (W1b) ──
+console.log('\n[web] secureStore, login, manuais no Drive, moldura, batch');
+{
+  const fakeStorage = () => { const m = new Map(); return { get length() { return m.size; }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), _m: m }; };
+  const { createWebSecureStore } = await import('../src/secureStore.web.js');
+  const win = { localStorage: fakeStorage(), sessionStorage: fakeStorage() };
+  const S = createWebSecureStore(() => win);
+  const names = st => [...st._m.keys()].sort();
+  // Mesma ordem do login() do auth.js: tokens primeiro, depois auth_remember.
+  const loginLike = async keep => {
+    for (const [k, v] of [['auth_idToken', 'tok'], ['auth_refreshToken', 'ref'], ['auth_email', 'a@b.c'], ['auth_expiry', '1']]) await S.setItemAsync(k, v);
+    await S.setItemAsync('auth_saved_password', 'SENHA-NAO');
+    await S.setItemAsync('auth_remember', keep ? 'true' : 'false');
+  };
+  await loginLike(false);
+  check('desmarcado: tudo no sessionStorage, nada no localStorage', [names(win.localStorage), names(win.sessionStorage).length], [[], 5]);
+  check('senha nunca é guardada (set ignorado, get = null)', [JSON.stringify([...win.sessionStorage._m, ...win.localStorage._m]).includes('SENHA-NAO'), await S.getItemAsync('auth_saved_password')], [false, null]);
+  check('desmarcado: restoreSession enxerga a sessão da aba (auth_remember lido como "true")', await S.getItemAsync('auth_remember'), 'true');
+  await loginLike(true);
+  check('marcado: tudo vai para o localStorage, nada sobra no sessionStorage', [names(win.sessionStorage), names(win.localStorage).length], [[], 5]);
+  await S.setItemAsync('auth_idToken', 'tok2');
+  check('marcado: renovação do token grava no localStorage', [win.localStorage.getItem('tg_secure:auth_idToken'), win.sessionStorage.getItem('tg_secure:auth_idToken')], ['tok2', null]);
+  await loginLike(false);
+  check('desmarcar de novo: volta tudo para o sessionStorage', [names(win.localStorage), await S.getItemAsync('auth_idToken')], [[], 'tok']);
+  for (const k of ['auth_idToken', 'auth_refreshToken', 'auth_email', 'auth_expiry', 'auth_remember', 'auth_saved_password']) await S.deleteItemAsync(k);
+  check('logout (delete) limpa os dois armazenamentos', [names(win.localStorage), names(win.sessionStorage)], [[], []]);
+  check('auth.js usa o secureStore do app (./secureStore), não o expo-secure-store direto',
+    read('src/auth.js').includes("import * as SecureStore from './secureStore';") && !read('src/auth.js').includes("from 'expo-secure-store'"), true);
+  check('nativo do secureStore = repasse exato do expo-secure-store',
+    read('src/secureStore.js').includes("export { getItemAsync, setItemAsync, deleteItemAsync } from 'expo-secure-store';"), true);
+  check('biometrics.js continua no expo-secure-store (na web a biometria fica indisponível e a senha nunca vai para o navegador)',
+    read('src/biometrics.js').includes("from 'expo-secure-store'") && !read('src/biometrics.js').includes("'./secureStore'"), true);
+
+  const nat = (await import('../src/loginPolicy.js')).loginPolicy;
+  const web = (await import('../src/loginPolicy.web.js')).loginPolicy;
+  check('login no app igual a antes: "Lembrar senha", marcado, segue a escolha salva, guarda senha e e-mails',
+    [nat.rememberLabel, nat.rememberDefault, nat.initialRemember({ remember: false }), nat.initialRemember({ remember: true }), nat.savePassword(true), nat.savePassword(false), nat.keepRecentEmail(false)],
+    ['Lembrar senha', true, false, true, true, false, true]);
+  check('login na web: "Manter conectado" DESMARCADO, nunca guarda senha, e-mails só se marcado',
+    [web.rememberLabel, web.rememberDefault, web.initialRemember({ remember: true }), web.savePassword(true), web.keepRecentEmail(false), web.keepRecentEmail(true)],
+    ['Manter conectado', false, false, false, false, true]);
+  const login = read('src/LoginScreen.js');
+  check('LoginScreen usa a política (rótulo, padrão, senha e e-mails recentes)',
+    ['useState(loginPolicy.rememberDefault)', 'setRememberMe(loginPolicy.initialRemember(pref))', 'login(trimmed, password, rememberMe, loginPolicy.savePassword(rememberMe))',
+      'if (loginPolicy.keepRecentEmail(rememberMe)) await saveRecentEmail(confirmed);', '{loginPolicy.rememberLabel}'].every(x => login.includes(x)), true);
+
+  const MA = await import('../src/manualAccess.web.js');
+  check('Drive: link de download → página do arquivo', MA.driveViewUrl('https://drive.usercontent.google.com/download?id=1AbC_d-9&export=download&confirm=t'), 'https://drive.google.com/file/d/1AbC_d-9/view');
+  const opened = []; MA.openManualInBrowser({ url: 'https://drive.usercontent.google.com/download?id=XYZ&export=download' }, { open: (...a) => opened.push(a) });
+  check('Drive: abre em aba nova, sem acesso de volta à página (noopener)', opened, [['https://drive.google.com/file/d/XYZ/view', '_blank', 'noopener']]);
+  check('app nativo continua baixando o PDF (OPENS_IN_BROWSER = false)', (await import('../src/manualAccess.js')).OPENS_IN_BROWSER, false);
+  const { BRAND_GROUPS } = await import('../src/data.js');
+  const urls = BRAND_GROUPS.flatMap(b => b.models.flatMap(m => m.manuals)).filter(m => m.url).map(m => m.url);
+  check(`todo manual com url (${urls.length}) vira link do Drive válido na web`, urls.filter(u => !/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view$/.test(MA.driveViewUrl(u))), []);
+
+  check('moldura: nativo sem moldura (null); web 820 px centralizada',
+    [(await import('../src/appFrame.js')).appFrame, (await import('../src/appFrame.web.js')).appFrame], [null, { width: '100%', maxWidth: 820, alignSelf: 'center' }]);
+  check('batch.web.js usa o unstable_batchedUpdates do react-dom',
+    read('src/batch.web.js').includes("import { unstable_batchedUpdates } from 'react-dom';") && read('src/batch.web.js').includes('export const batchedUpdates = unstable_batchedUpdates;'), true);
+
+  const appJson = JSON.parse(read('app.json')).expo;
+  check('app.json sem experiments.baseUrl (no APK mudaria o endereço das imagens embutidas)', appJson.experiments?.baseUrl, undefined);
+  const cfgFn = (await import('../app.config.js')).default;
+  const prev = process.env.TG_WEB_BASE_URL;
+  delete process.env.TG_WEB_BASE_URL;
+  const noVar = cfgFn({ config: appJson });
+  process.env.TG_WEB_BASE_URL = '/techguide-ia';
+  const withVar = cfgFn({ config: appJson });
+  if (prev === undefined) delete process.env.TG_WEB_BASE_URL; else process.env.TG_WEB_BASE_URL = prev;
+  check('app.config.js: sem TG_WEB_BASE_URL = app.json intacto; com ela = baseUrl só no export web',
+    [noVar === appJson, withVar.experiments?.baseUrl, withVar.android?.package], [true, '/techguide-ia', 'com.techguide.ia']);
+  check('quality-gate: export Android + export web (com TG_WEB_BASE_URL) + smoke web',
+    ['npx expo export --platform android --no-bytecode', 'TG_WEB_BASE_URL=/techguide-ia npx expo export --platform web', 'node scripts/smoke_web.mjs --dist dist-web'].every(x => read('.github/workflows/quality-gate.yml').includes(x)), true);
 }
 
 // ── Timers num ambiente que recusa chamada como método (como o navegador) ──

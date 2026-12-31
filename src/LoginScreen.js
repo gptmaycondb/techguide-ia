@@ -17,6 +17,7 @@ import {
   isStaleBiometricCredentialError,
   readBiometricCredentials,
 } from './biometrics';
+import { loginPolicy } from './loginPolicy';
 import { colors as C, radius, spacing } from './theme';
 
 export default function LoginScreen({ onLoginSuccess }) {
@@ -26,7 +27,7 @@ export default function LoginScreen({ onLoginSuccess }) {
   const [error, setError]           = useState('');
   const [showPw, setShowPw]         = useState(false);
   const [focused, setFocused]       = useState(null);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(loginPolicy.rememberDefault);
   const [recentEmails, setRecentEmails] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [biometricLoginAvailable, setBiometricLoginAvailable] = useState(false);
@@ -42,7 +43,7 @@ export default function LoginScreen({ onLoginSuccess }) {
         hasBiometricCredentials(),
       ]);
       if (pref.email) setEmail(pref.email);
-      setRememberMe(pref.remember);
+      setRememberMe(loginPolicy.initialRemember(pref));
       setRecentEmails(recents);
       setBiometricLoginAvailable(hasCredentials);
     }
@@ -68,8 +69,8 @@ export default function LoginScreen({ onLoginSuccess }) {
     setError('');
     setLoading(true);
     try {
-      const { email: confirmed } = await login(trimmed, password, rememberMe);
-      await saveRecentEmail(confirmed);
+      const { email: confirmed } = await login(trimmed, password, rememberMe, loginPolicy.savePassword(rememberMe));
+      if (loginPolicy.keepRecentEmail(rememberMe)) await saveRecentEmail(confirmed);
       onLoginSuccess(confirmed, password, { method: 'password' });
     } catch (err) {
       setError(err.message);
@@ -195,7 +196,7 @@ export default function LoginScreen({ onLoginSuccess }) {
               </TouchableOpacity>
             </View>
 
-            {/* Lembrar senha */}
+            {/* Lembrar senha (app) / Manter conectado (web) */}
             <TouchableOpacity
               style={styles.rememberRow}
               onPress={() => setRememberMe(v => !v)}
@@ -204,7 +205,7 @@ export default function LoginScreen({ onLoginSuccess }) {
               <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
                 {rememberMe && <Text style={styles.checkmark}>✓</Text>}
               </View>
-              <Text style={styles.rememberText}>Lembrar senha</Text>
+              <Text style={styles.rememberText}>{loginPolicy.rememberLabel}</Text>
             </TouchableOpacity>
 
             {!!error && <Text style={styles.errorText}>{error}</Text>}
