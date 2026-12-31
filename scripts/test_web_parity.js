@@ -147,8 +147,8 @@ console.log('\n[.web.js] par nativo com os mesmos nomes + tabela "o que é difer
     for (const m of sources[f].matchAll(/(?:from\s+|import\s*\(\s*|require\(\s*)['"]([^'"]+)['"]/g)) {
       const spec = m[1];
       // Exceção: um arquivo .web.js pode importar outro .web.js pelo nome completo (só existe na web).
-      if (f.endsWith('.web.js') && /\.web\.js$/.test(spec)) continue;
-      if (paired.some(name => new RegExp(`(^|/)${name}\\.(web\\.|native\\.)?js$`).test(spec))) explicit.push(`${f}: ${spec}`);
+      if (f.endsWith('.web.js') && /\.web(\.js)?$/.test(spec)) continue;
+      if (paired.some(name => new RegExp(`(^|/)${name}(\\.(web\\.|native\\.)?js|\\.(web|native))$`).test(spec))) explicit.push(`${f}: ${spec}`);
     }
   }
   check(`módulos com par .web.js (${paired.join(', ')}) importados sem extensão`, explicit, []);
@@ -311,6 +311,17 @@ console.log('\n[userData.web.js] conversa e favoritos: sessionStorage sem "Mante
     const ops = [UB2.setUserData('favorites', E, '["a"]'), UB2.removeUserData('favorites', E), UB2.setUserData('favorites', E, '["b"]')];
     await Promise.all(ops);
     check('ordem: gravar, apagar, gravar → fica a última gravação', await UB2.getUserData('favorites', E), '["b"]');
+  }
+  // B') fila que não trava: uma operação falha (setItem lança 1 vez) → a próxima gravação e a próxima leitura funcionam.
+  {
+    const wF = newWin(); const UF = createWebUserData(() => wF);
+    const realSet = wF.sessionStorage.setItem; let fails = 1;
+    wF.sessionStorage.setItem = (k, v) => { if (fails-- > 0) throw new Error('QuotaExceededError'); return realSet(k, v); };
+    let firstFailed = false;
+    try { await UF.setUserData('messages', E, '"perdida"'); } catch { firstFailed = true; }
+    let next = 'não rodou';
+    try { await UF.setUserData('messages', E, '"depois do erro"'); next = await UF.getUserData('messages', E); } catch (e) { next = `erro: ${e.message}`; }
+    check('fila não trava: depois de uma operação com erro, a próxima gravação e a próxima leitura funcionam', [firstFailed, next], [true, '"depois do erro"']);
   }
   // C) mover sem perder: destino que recusa gravar (cota cheia) → não apaga a origem, não trava o login.
   {
