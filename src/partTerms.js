@@ -9,32 +9,103 @@
 import { PN_PATTERN } from './partPattern.js';
 
 const HP = [
-  { id: 'fusor', terms: ['fusor', 'unidade fusora', 'fusão', 'fuser', 'fuser unit', 'fuser assembly'] },
-  { id: 'correia_fusor', terms: ['correia do fusor', 'fuser belt'] },
-  { id: 'rolo_pressao', terms: ['rolo de pressão', 'pressure roller', 'fuser pressure roller'] },
+  { id: 'fusor', terms: ['fusor', 'unidade fusora', 'fusão', 'fuser', 'fuser unit', 'fuser assembly', 'fuser kit', 'kit de fusor', 'kit do fusor'] },
+  { id: 'correia_fusor', terms: ['correia do fusor', 'fuser belt'], also: ['fusor'] },
+  { id: 'rolo_pressao', terms: ['rolo de pressão', 'pressure roller', 'fuser pressure roller'], aliases: ['rolo pressor'], also: ['fusor'] },
   { id: 'cilindro', terms: ['cilindro', 'tambor', 'unidade de imagem', 'drum', 'drum unit', 'imaging drum'] },
   { id: 'revelador', terms: ['revelador', 'unidade de revelação', 'developer', 'developer unit'] },
-  { id: 'rolo_pegador', terms: ['rolo pegador', 'pickup roller', 'pick-up roller'] },
+  { id: 'rolo_pegador', terms: ['rolo pegador', 'pickup roller', 'pick-up roller'],
+    aliases: ['rolete pickup', 'rolo pickup', 'puxador de papel', 'rolete de captação', 'rolo de captação', 'rolo de tração', 'roletes de tração'] },
   { id: 'rolo_alimentacao', terms: ['rolo de alimentação', 'feed roller', 'forward roller'] },
-  { id: 'rolo_separador', terms: ['rolo separador', 'separation roller', 'reverse roller', 'separation pad'] },
-  { id: 'kit_rolos', terms: ['kit de rolos', 'roller kit'] },
-  { id: 'rolete', terms: [], aliases: ['rolete', 'roletes'], also: ['rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos'] },
-  { id: 'rolo_transferencia', terms: ['rolo de transferência', 'transfer roller'] },
+  { id: 'rolo_separador', terms: ['rolo separador', 'separation roller', 'reverse roller', 'separation pad', 'roller, separation', 'almofada de separação'],
+    aliases: ['separador', 'separador de papel'] },
+  { id: 'kit_rolos', terms: ['kit de rolos', 'roller kit', 'roller and pad', 'roller, tray'],
+    aliases: ['kit de roletes', 'rolo da bandeja manual', 'rolo da bandeja 1', 'rolo do bypass', 'rolo da gaveta'] },
+  { id: 'rolete', terms: [], aliases: ['rolete', 'roletes', 'rolos'], also: ['rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos', 'kit_rolos_adf', 'bandeja_manual'] },
+  { id: 'rolo_transferencia', terms: ['rolo de transferência', 'transfer roller', 'roller, transfer'] },
   { id: 'correia_transferencia', terms: ['correia de transferência', 'transfer belt', 'itb', 'ptb', 'paper transfer belt'] },
   { id: 'kit_manutencao', terms: ['kit de manutenção', 'maintenance kit'] },
   { id: 'bandeja_manual', terms: ['bandeja manual', 'bandeja 1', 'bypass', 'tray 1', 'multipurpose tray'], proposed: ['bandeja multiuso'] },
-  { id: 'formatadora', terms: ['placa formatadora', 'placa lógica', 'formatadora', 'formatter', 'formatter board', 'formatter pca'] },
-  { id: 'fonte', terms: ['fonte', 'fonte de alimentação', 'fonte de baixa tensão', 'lvps', 'low-voltage power supply', 'low voltage power supply', 'power supply'] },
-  { id: 'fonte_alta', terms: ['fonte de alta tensão', 'hvps', 'high-voltage power supply', 'high voltage power supply'] },
-  { id: 'laser', terms: ['unidade laser', 'scanner laser', 'laser', 'laser scanner', 'laser/scanner assembly', 'lsu'] },
-  { id: 'painel', terms: ['painel', 'painel de controle', 'control panel'] },
-  { id: 'adf', terms: ['alimentador de documentos', 'adf', 'document feeder'] },
-  { id: 'kit_rolos_adf', terms: ['kit de rolos do adf', 'adf roller kit'], proposed: ['rolos do adf', 'document feeder rollers', 'document feeder roller kit'] },
+  { id: 'formatadora', terms: ['placa formatadora', 'placa lógica', 'formatadora', 'formatter', 'formatter board', 'formatter pca', 'formatador', 'placa do formatador'], aliases: ['placa principal'] },
+  { id: 'fonte', terms: ['fonte', 'fonte de alimentação', 'fonte de baixa tensão', 'lvps', 'low-voltage power supply', 'low voltage power supply', 'power supply'], aliases: ['placa fonte', 'placa da fonte'] },
+  { id: 'fonte_alta', terms: ['fonte de alta tensão', 'hvps', 'high-voltage power supply', 'high voltage power supply', 'power supply, high-voltage'] },
+  { id: 'laser', terms: ['unidade laser', 'scanner laser', 'laser', 'laser scanner', 'laser/scanner assembly', 'lsu'], aliases: ['laser scan'] },
+  { id: 'painel', terms: ['painel', 'painel de controle', 'control panel', 'tela do painel', 'tela sensível ao toque'] },
+  { id: 'adf', terms: ['alimentador de documentos', 'adf', 'document feeder', 'alimentador automático de documentos', 'adf whole unit'] },
+  { id: 'kit_rolos_adf', terms: ['kit de rolos do adf', 'adf roller kit', 'document feeder maintenance kit', 'adf roller replacement kit', 'adf maintenance replacement roller kit',
+    'kit de substituição do cilindro do alimentador automático de documentos'],
+    aliases: ['cilindro do adf', 'roletes do adf'], proposed: ['rolos do adf', 'document feeder rollers', 'document feeder roller kit'] },
   { id: 'toner', terms: ['toner', 'cartucho de toner', 'toner cartridge'] },
   // achados nos manuais, para o Maycon conferir
-  { id: 'duplex', terms: ['duplex', 'unidade duplex', 'duplex unit', 'duplexer'], status: 'proposto' },
-  { id: 'grampeador', terms: ['grampeador', 'stapler', 'staple cartridge', 'cartucho de grampos'], status: 'proposto' },
+  { id: 'duplex', terms: ['duplex', 'unidade duplex', 'duplex unit', 'duplexer', 'duplex paper delivery assembly', 'duplex paper delivery', 'saída do duplex'], status: 'proposto' },
+  { id: 'grampeador', terms: ['grampeador', 'stapler', 'stapler unit', 'stapler/stacker'], status: 'proposto' },
   { id: 'finalizador', terms: ['finalizador', 'finisher'], status: 'proposto' },
+  // Levantamento completo do E52645 (revisor; nomes do dia a dia de anúncios/blogs e do Maycon), para o Maycon conferir
+  ...[
+    { id: 'pelicula_fusor', terms: ['película do fusor', 'filme do fusor', 'fuser film', 'fixing film', 'fuser sleeve'], aliases: ['película', 'película teflon'], also: ['fusor'] },
+    { id: 'bucha', terms: ['bucha', 'bushing', 'rolamento', 'bearing'] },
+    { id: 'resistencia_fusor', terms: ['resistência do fusor', 'lâmpada do fusor', 'lâmpada halógena', 'fuser heater', 'heater', 'halogen lamp'], aliases: ['resistência'], also: ['fusor'] },
+    { id: 'termistor', terms: ['termistor', 'thermistor'], also: ['fusor'] },
+    { id: 'termostato', terms: ['termostato', 'termofusível', 'thermostat', 'thermoswitch', 'thermal fuse'], also: ['fusor'] },
+    { id: 'fonte_fusor', terms: ['fonte do fusor', 'fonte de alimentação do fusor', 'fixing (fuser) power supply', 'fuser power supply', 'fixing power supply', 'fps'], aliases: ['placa fonte do fusor'] },
+    { id: 'placa_dc', terms: ['placa dc', 'placa controladora dc', 'controladora dc', 'dc controller', 'dc controller pc board', 'dc controller pca'] },
+    { id: 'motor_principal', terms: ['motor principal', 'main motor', 'motor, main', 'motor m1'] },
+    { id: 'acionamento_alimentacao', terms: ['acionamento da alimentação', 'acionamento do elevador', 'elevador da bandeja', 'paper feed drive', 'lifter drive'] },
+    { id: 'alimentacao_intermediaria', terms: ['alimentação intermediária', 'intermediate paper feed'] },
+    { id: 'ventoinha', terms: ['ventoinha', 'ventilador', 'fan', 'main fan'], aliases: ['cooler'] },
+    { id: 'solenoide', terms: ['solenoide', 'solenoid'] },
+    { id: 'embreagem', terms: ['embreagem', 'clutch'] },
+    { id: 'engrenagem', terms: ['engrenagem', 'gear', 'drive gear'], aliases: ['engrenagem drive', 'engrenagem pião'] },
+    { id: 'microchave', terms: ['microchave', 'micro chave', 'microswitch', 'micro switch', 'chave de alavanca', 'switch, lever', 'lever switch'] },
+    { id: 'chave_liga', terms: ['chave liga/desliga', 'chave liga desliga', 'botão liga/desliga', 'botão liga desliga', 'interruptor liga/desliga', 'power switch', 'switch, power', 'switch, power pca'] },
+    { id: 'sensor', terms: ['sensor flag', 'paper sensor flag', 'full detect sensor', 'cover, full detect sensor', 'sensor de bandeja cheia'], aliases: ['atuador do sensor', 'alavanca do sensor'] },
+    { id: 'registro', terms: ['conjunto de registro', 'rolo de registro', 'registration assembly', 'registration roller'] },
+    { id: 'bandeja_saida', terms: ['bandeja de saída', 'compartimento de saída', 'output bin', 'paper delivery output bin'] },
+    { id: 'alimentador_opcional', terms: ['alimentador de papel opcional', 'alimentador de 550 folhas', 'bandeja de papel para 550 folhas', '550-sheet paper feeder', '1x550-sheet paper feeder', '550-sheet feeder', 'paper feeder'] },
+    { id: 'placa_alimentador', terms: ['placa do alimentador', 'paper feeder controller', 'feeder controller pc board'] },
+    { id: 'gabinete', terms: ['gabinete', 'armário', 'suporte da impressora', 'printer stand'] },
+    { id: 'tampa_direita', terms: ['tampa direita', 'tampa lateral direita', 'right cover', 'cover, right', 'right side cover'] },
+    { id: 'tampa_esquerda', terms: ['tampa esquerda', 'tampa lateral esquerda', 'left cover', 'cover, left'] },
+    { id: 'tampa_superior', terms: ['tampa superior', 'tampa de cima', 'tampa superior esquerda', 'top cover', 'cover, top', 'top left cover'] },
+    { id: 'tampa_formatadora', terms: ['tampa da formatadora', 'tampa do formatador', 'formatter cover', 'cover, formatter'] },
+    { id: 'caixa_formatadora', terms: ['caixa da formatadora', 'caixa do formatador', 'formatter case', 'case, formatter'] },
+    { id: 'tampa_hip', terms: ['tampa do hip', 'cover, hip', 'hip cover'] },
+    { id: 'porta_traseira', terms: ['porta traseira', 'tampa traseira', 'rear door', 'door, rear'] },
+    { id: 'porta_cartucho', terms: ['porta do cartucho', 'porta do toner', 'tampa do toner', 'tampa do cartucho', 'cartridge door', 'door, cartridge'] },
+    { id: 'dobradica', terms: ['dobradiça', 'hinge'] },
+    { id: 'haste', terms: ['haste de alívio de pressão', 'link, pressure release', 'pressure release link'] },
+    { id: 'eixo', terms: ['eixo', 'shaft'] },
+    { id: 'mola', terms: ['mola', 'spring'] },
+    { id: 'suporte_rolo_transferencia', terms: ['suporte do rolo de transferência', 'holder, transfer roller', 'transfer roller holder'] },
+    { id: 'film_bias', terms: ['film bias'] },
+    { id: 'cabo_flat', terms: ['cabo flat', 'cabo flexível', 'flat cable', 'flat flexible cable', 'cable, flat flexible', 'cable, flat-flexible', 'ffc'], aliases: ['flat'] },
+    { id: 'cabo_painel', terms: ['cabo do painel', 'cabo hdmi do painel', 'cabo usb do painel', 'control panel cable', 'cable, 18-pin control panel', 'cable, hdmi control panel', 'cable, hip usb control panel'] },
+    { id: 'cabo_grampeador', terms: ['cabo do grampeador', 'stapler cable', 'cable, stapler'] },
+    { id: 'cabo_wifi', terms: ['cabo do wi-fi', 'cabo da placa wireless', 'cable, wifi pca', 'wifi cable'] },
+    { id: 'cabo_tag', terms: ['cabo tag', 'tag cable', 'cable, tag'] },
+    { id: 'cabo_scanner', terms: ['cabo do scanner', 'cable, hdmi pab to scam'] },
+    { id: 'scanner', terms: ['scanner', 'conjunto do scanner', 'mesa do scanner', 'vidro do scanner', 'image scanner', 'image scanner assembly', 'image scanner whole unit'] },
+    { id: 'placa_scanner', terms: ['placa do scanner', 'placa de controle do scanner', 'scb', 'scan-control board', 'scan control board', 'scanner control board', 'scan control pc board'] },
+    { id: 'fundo_branco', terms: ['fundo branco', 'fundo branco do adf', 'white backing'] },
+    { id: 'grampos', terms: ['cartucho de grampos', 'refil do cartucho de grampos', 'refil de grampos', 'grampos', 'staple cartridge', 'staple cartridge pack', 'staples'] },
+    { id: 'tampa_grampeador', terms: ['tampa do grampeador', 'porta do grampeador', 'stapler door', 'door, stapler flap', 'stapler blank cover', 'cover, stationary stapler'] },
+    { id: 'plaqueta', terms: ['plaqueta', 'plaqueta de identificação', 'nameplate', 'plate, name'] },
+    { id: 'hdd', terms: ['disco rígido', 'unidade de disco rígido', 'hd', 'hdd', 'hard disk', 'hard disk drive', 'hard-disk drive'] },
+    { id: 'emmc', terms: ['emmc', 'embedded multimedia card', 'embedded multi-media card'] },
+    { id: 'memoria', terms: ['memória', 'placa de memória', 'memory pca', 'dimm', 'sodimm'], aliases: ['pente de memória'] },
+    { id: 'wireless', terms: ['placa wireless', 'placa wi-fi', 'placa wifi', 'wireless embedded pca', 'wireless pca', 'wifi pca', 'servidor de impressão', 'print server', 'jetdirect 2900nw'] },
+    { id: 'nfc', terms: ['nfc', 'near-field communication', 'near-field communications', 'jetdirect 3000w', 'jetdirect 3100w'] },
+    { id: 'fax', terms: ['fax', 'placa de fax', 'fax pca', 'acessório de fax', 'analog fax accessory'] },
+    { id: 'tpm', terms: ['tpm', 'trusted platform module', 'módulo hp trusted platform'] },
+    { id: 'usb_interno', terms: ['portas usb internas', 'internal usb ports', 'internal usb'] },
+    { id: 'fih', terms: ['fih', 'foreign interface harness'] },
+    { id: 'leitor_cartao', terms: ['leitor de cartão', 'leitor de crachá', 'card reader', 'proximity card reader', 'legic reader'] },
+    { id: 'kit_acessibilidade', terms: ['kit de acessibilidade', 'accessibility kit'] },
+    { id: 'teclado', terms: ['teclado', 'teclado físico', 'keyboard', 'keyboard kit', 'physical keyboard'] },
+    { id: 'sobreposicao_teclado', terms: ['sobreposição do teclado', 'adesivo do teclado', 'keyboard overlay', 'keyboard overlay kit', 'overlay'] },
+    { id: 'tampa_teclado', terms: ['tampa do teclado', 'keyboard cover', 'cover, keyboard'] },
+    { id: 'moldura_painel', terms: ['moldura do painel', 'bezel', 'bezel, control panel', 'control panel bezel'] },
+  ].map(g => ({ ...g, status: 'proposto' })),
 ];
 
 const RICOH = [
@@ -65,7 +136,7 @@ const RICOH = [
 // Bandejas numeradas (1 a 5). HP: a 1 é a manual (grupo acima); "gaveta 1" = 1ª gaveta = Tray 2.
 for (let n = 2; n <= 5; n++) {
   HP.push({ id: `tray_${n}`, terms: [`bandeja ${n}`, `gaveta ${n}`, `tray ${n}`, `cassette ${n}`],
-    ...(n === 2 ? { aliases: ['gaveta 1', 'primeira gaveta', 'primeira gaveta de papel'] } : {}) });
+    aliases: [`cassete ${n}`, ...(n === 2 ? ['gaveta 1', 'primeira gaveta', 'primeira gaveta de papel'] : [])] });
 }
 for (let n = 1; n <= 5; n++) {
   RICOH.push({ id: `tray_${n}`, terms: [`bandeja ${n}`, `gaveta ${n}`, `tray ${n}`],
@@ -74,12 +145,12 @@ for (let n = 1; n <= 5; n++) {
 
 export const PART_GROUPS = { hp: HP, ricoh: RICOH };
 
-// Minúsculas, sem acento, espaços simples; "gaveta 02"/"bandeja02"/"cassette 02" → "gaveta 2"…
+// Minúsculas, sem acento, espaços simples; "gaveta 02"/"bandeja02"/"cassette 02"/"cassete 02" → "gaveta 2"…
 export function normalizeText(s) {
   return String(s == null ? '' : s)
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/\b(gaveta|bandeja|tray|cassette)\s*0*([1-9])\b/g, '$1 $2')
+    .replace(/\b(gaveta|bandeja|tray|cassette|cassete)\s*0*([1-9])\b/g, '$1 $2')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -106,14 +177,18 @@ function partHits(text, brand) {
   hits.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
   const taken = [];
   for (const h of hits) if (!taken.some(x => h.start < x.end && x.start < h.end)) taken.push(h);
+  // "rolo da gaveta 1": o número da bandeja passa do fim do termo mais longo ("rolo da gaveta") → vale também a bandeja
+  for (const h of hits) if (!taken.includes(h) && /\d$/.test(t.slice(h.start, h.end))
+    && taken.every(x => !(h.start < x.end && x.start < h.end) || (h.start > x.start && h.end > x.end))) taken.push(h);
   return taken;
 }
 
-export function partGroupsIn(text, brand) {
+export function partGroupsIn(text, brand, { also = true } = {}) {
   const groups = PART_GROUPS[brand];
   if (!groups) return [];
   const found = [];
   for (const h of partHits(text, brand)) if (!found.includes(h.g)) found.push(h.g);
+  if (!also) return found;
   for (const g of [...found]) for (const id of g.also || []) {
     const extra = groups.find(x => x.id === id);
     if (extra && !found.includes(extra)) found.push(extra);
@@ -287,8 +362,9 @@ export const PART_NUMBER_SOURCE = `(?:${PN_PATTERN})|${SAMSUNG_PN}`;
 // Palavras que, coladas ao nome da peça, indicam uma subpeça ("Holder, transfer roller", "Fuser motor",
 // "Cable, control panel", "Formatter cover"): a linha não é a da peça pedida.
 // Também: linha de chicote ("Control panel 22pin"), placa ("Control panel PCA", a não ser que a PCA seja a peça
-// pedida, como "formatter PCA") e peça do ADF ("document feeder pickup roller").
-const SUBPART = /^(\d*pin|pca|usb|host|adf|feeder|holder|cable|cover|gear|spring|bezel|case|lever|guide|shaft|bushing|screw|label|nameplate|sensor|motor|fan|solenoid|clutch|switch|duct|frame|plate|bracket|connector|harness|crum|drive|film|sleeve|door|hinge|interface|thermistor|powder|damper|stopper|seal|flag|lock|knob|arm|link|cap|shutter|mount|base|rail|foot|pin|bearing|collar|ring|tape|sheet|pad|belt)$/;
+// pedida, como "formatter PCA") e peça do ADF ("document feeder pickup roller"). "For duplex models" não é o duplex;
+// "Sticker, stapler cartridge replacement" não é o grampeador.
+const SUBPART = /^(\d*pin|pca|usb|host|adf|feeder|holder|cable|cover|gear|spring|bezel|case|lever|guide|shaft|bushing|screw|label|nameplate|sensor|motor|fan|solenoid|clutch|switch|duct|frame|plate|bracket|connector|harness|crum|drive|film|sleeve|door|hinge|interface|thermistor|powder|damper|stopper|seal|flag|lock|knob|arm|link|cap|shutter|mount|base|rail|foot|pin|bearing|collar|ring|tape|sheet|pad|belt|sticker|cradle|models|model|tool)$/;
 
 // Texto em minúsculas e sem acento, com o MESMO comprimento (as posições batem com o original).
 function foldSameLength(text) {
@@ -319,6 +395,54 @@ function looseTermRegex(term) {
   return rx;
 }
 
+// O termo mais longo ganha também DENTRO do trecho: acerto de um termo pedido que fica dentro de um acerto
+// mais longo de termo de OUTRO grupo da mesma marca não conta ("fonte"/"fusor" em "Fixing (fuser) power supply",
+// "teclado" em "Keyboard overlay kit", "adf" em "Document feeder maintenance kit"). Vale também o parêntese logo
+// depois do termo do outro grupo ("White backing (document feeder)" não é o ADF).
+const otherCache = new Map();
+function otherTerms(brand, terms) {
+  const groups = PART_GROUPS[brand];
+  if (!groups) return null;
+  const key = brand + '\u0001' + terms.join('\u0001');
+  if (!otherCache.has(key)) {
+    const asked = new Set(terms.map(normalizeText));
+    const all = [...new Set(groups.flatMap(g => [...g.terms, ...(g.proposed || [])]).map(normalizeText))].filter(t => !asked.has(t));
+    const containing = new Map();
+    otherCache.set(key, { all, containing });
+  }
+  return otherCache.get(key);
+}
+const endCache = new Map();
+function endsWithTerm(text, term) {
+  if (!endCache.has(term)) endCache.set(term, new RegExp(`(^|[^a-z0-9])${normalizeText(term).split(' ').map(escapeRx).join('\\s+')}s?\\s*$`));
+  return endCache.get(term).test(text);
+}
+// Também não conta quando o termo (mais longo) do outro grupo começa dentro do acerto e vai além dele: em inglês a
+// peça é a última palavra ("1x550-sheet paper feeder controller PC board" é a placa, não o alimentador); "Transfer
+// Roller Kit" continua sendo o rolo de transferência ("roller kit" é mais curto que "transfer roller").
+function insideOther(fold, start, end, term, other) {
+  const t = normalizeText(term);
+  if (!other.containing.has(t)) {
+    const words = t.split(' ');
+    other.containing.set(t, other.all.filter(o => o.includes(t) ? o.length > t.length : o.split(' ').some(w => words.includes(w))));
+  }
+  for (const o of other.containing.get(t)) {
+    const ws = Math.max(0, start - o.length - 20), win = fold.slice(ws, end + o.length + 20);
+    const rx = looseTermRegex(o); // o termo pedido usa outra regex (o não está entre os pedidos)
+    let m;
+    while ((m = rx.exec(win))) {
+      const a = ws + m.index + m[1].length, b = a + m[2].length;
+      if (b - a > end - start && ((a <= start && b >= end) || (a > start && a < end && b > end))) return true;
+    }
+  }
+  // dentro de um parêntese aberto logo depois de termo de outro grupo: "White backing (document feeder)",
+  // "Image scanner assembly (includes white backing …)"
+  const pre = fold.slice(Math.max(0, start - 80), start);
+  const open = pre.lastIndexOf('(');
+  if (open >= 0 && pre.indexOf(')', open) < 0 && other.all.some(o => endsWithTerm(pre.slice(0, open), o))) return true;
+  return false;
+}
+
 // Palavra logo depois do nome da peça que indica outra peça ("Remove the fuser out sensor", "developer suction duct").
 const SUBPART_AFTER = /^(dispense|dispenser|out|gap|exit|sensor|motor|fan|cable|harness|cover|gear|drive|solenoid|clutch|switch|guide|holder|bracket|power|connector|door|frame|hinge|base|lock|duct|thermistor|case|suction|fdb|color|powder|crum|shutter|interface|\d*pin)$/;
 
@@ -326,10 +450,11 @@ const SUBPART_AFTER = /^(dispense|dispenser|out|gap|exit|sensor|motor|fan|cable|
 // MAIS PRÓXIMO (antes ou depois, até 60 caracteres): é a linha da tabela. Pegador, alimentação e
 // separador da mesma tabela não se misturam. Nome com palavra de subpeça colada ("Holder, transfer
 // roller", "Fuser motor") não conta. 2 pontos por part number ligado, +1 se a linha tem a tensão pedida.
-export function partScorePrepared(prep, terms, volt) {
+export function partScorePrepared(prep, terms, volt, brand) {
   if (!prep || !prep.pns.length) return 0;
   const { fold, pns } = prep;
   const linked = new Map();
+  const other = brand ? otherTerms(brand, terms) : null;
   for (const term of terms) {
     const first = normalizeText(term).split(' ')[0];
     if (!first || !fold.includes(first)) continue;
@@ -343,10 +468,12 @@ export function partScorePrepared(prep, terms, volt) {
         if (d < dist) { dist = d; best = p; }
       }
       if (!best) continue;
-      const before = fold.slice(Math.max(0, start - 30), start).split(/[^a-z0-9]+/).filter(Boolean).slice(-3);
+      // "550-sheet"/"1x550-sheet" é capacidade, não a subpeça "sheet" ("1x550-sheet paper feeder controller PC board")
+      const before = fold.slice(Math.max(0, start - 30), start).replace(/\d+-?sheet\b/g, ' ').split(/[^a-z0-9]+/).filter(Boolean).slice(-3);
       const after = fold.slice(end).split(/[^a-z0-9]+/).filter(Boolean).slice(0, 1);
       const sub = w => SUBPART.test(w) && !terms.some(x => x.split(' ').includes(w));
       if (before.some(sub) || after.some(sub)) continue;
+      if (other && insideOther(fold, start, end, term, other)) continue;
       const a = Math.min(start, best.start), b = Math.max(end, best.end);
       const row = fold.slice(a, Math.min(fold.length, b + 25));
       const v = volt ? new RegExp(`\\b${volt}\\s?v`).test(row) : false;
@@ -358,6 +485,6 @@ export function partScorePrepared(prep, terms, volt) {
   return Math.min(s, 6);
 }
 
-export function partScore(text, terms, volt) {
-  return partScorePrepared(prepareChunk(text), terms, volt);
+export function partScore(text, terms, volt, brand) {
+  return partScorePrepared(prepareChunk(text), terms, volt, brand);
 }

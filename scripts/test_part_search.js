@@ -32,17 +32,58 @@ check('Ricoh: "gaveta 1" = "bandeja 1" = "tray 1" = Tray 1', ['gaveta 1', 'bande
 check('Ricoh: "bandeja manual" = bypass, nunca a Tray 1', ['bandeja manual', 'bypass', 'bypass tray'].map(q => ids(q, 'ricoh')), Array(3).fill(['bandeja_manual']));
 check('HP: pegador, alimentação e separador são grupos separados (2B)', ['rolo pegador', 'rolo de alimentação', 'rolo separador', 'forward roller', 'reverse roller', 'separation pad', 'kit de rolos'].map(q => ids(q, 'hp')),
   [['rolo_pegador'], ['rolo_alimentacao'], ['rolo_separador'], ['rolo_alimentacao'], ['rolo_separador'], ['rolo_separador'], ['kit_rolos']]);
-check('HP: "rolete" procura os 3 rolos e o kit de rolos', ids('rolete', 'hp'), ['rolete', 'rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos']);
+// Mudou de propósito (pedido do Maycon no levantamento do E52645): "roletes" vale para gavetas, ADF e bandeja manual.
+check('HP: "rolete"/"roletes" procura os 3 rolos, o kit de rolos, o kit do ADF e a bandeja manual', [ids('rolete', 'hp'), ids('roletes', 'hp')],
+  Array(2).fill(['rolete', 'rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos', 'kit_rolos_adf', 'bandeja_manual']));
 check('HP: rolo e correia de transferência separados (3B); ITB/PTB = correia', ['rolo de transferência', 'correia de transferência', 'ITB', 'PTB'].map(q => ids(q, 'hp')),
   [['rolo_transferencia'], ['correia_transferencia'], ['correia_transferencia'], ['correia_transferencia']]);
-check('HP: correia do fusor e rolo de pressão em grupos próprios, fora do fusor', ['correia do fusor', 'fuser belt', 'rolo de pressão', 'fuser pressure roller', 'fusor'].map(q => ids(q, 'hp')),
-  [['correia_fusor'], ['correia_fusor'], ['rolo_pressao'], ['rolo_pressao'], ['fusor']]);
+// Mudou de propósito (levantamento do E52645): correia do fusor e rolo de pressão procuram também o fusor (also), onde o número está.
+// Na vaga da peça, a peça pedida vem antes da do also (ver o teste do tópico do E826 em "regras na busca").
+check('HP: correia do fusor e rolo de pressão em grupos próprios (e procuram também o fusor); "fusor" é só o fusor', ['correia do fusor', 'fuser belt', 'rolo de pressão', 'fuser pressure roller', 'fusor'].map(q => ids(q, 'hp')),
+  [['correia_fusor', 'fusor'], ['correia_fusor', 'fusor'], ['rolo_pressao', 'fusor'], ['rolo_pressao', 'fusor'], ['fusor']]);
 check('Ricoh: PCDU, drum unit e development unit separados (4B); revelador procura também a unidade de revelação', ['PCDU', 'drum unit', 'development unit', 'OPC', 'revelador'].map(q => ids(q, 'ricoh')),
   [['pcdu'], ['unidade_cilindro'], ['unidade_revelacao'], ['cilindro'], ['revelador', 'unidade_revelacao']]);
 check('Ricoh: rolo aquecedor e rolo de pressão separados da unidade de fusão (5B)', ['rolo aquecedor', 'hot roller', 'rolo de pressão', 'unidade de fusão'].map(q => ids(q, 'ricoh')),
   [['rolo_aquecedor'], ['rolo_aquecedor'], ['rolo_pressao'], ['unidade_fusao']]);
 check('o termo mais longo ganha: "fonte de alta tensão" é só a HVPS; "kit de rolos do ADF" é só o kit do ADF', [ids('fonte de alta tensão', 'hp'), ids('kit de rolos do ADF', 'hp'), ids('frasco de toner residual', 'ricoh')],
   [['fonte_alta'], ['kit_rolos_adf'], ['frasco_residual']]);
+// ── Levantamento do E52645 (revisor): grupos novos e termos novos ──
+{
+  const NEW_IDS = ['pelicula_fusor', 'bucha', 'resistencia_fusor', 'termistor', 'termostato', 'fonte_fusor', 'placa_dc', 'motor_principal', 'acionamento_alimentacao',
+    'alimentacao_intermediaria', 'ventoinha', 'solenoide', 'embreagem', 'engrenagem', 'microchave', 'chave_liga', 'sensor', 'registro', 'bandeja_saida', 'alimentador_opcional',
+    'placa_alimentador', 'gabinete', 'tampa_direita', 'tampa_esquerda', 'tampa_superior', 'tampa_formatadora', 'caixa_formatadora', 'tampa_hip', 'porta_traseira', 'porta_cartucho',
+    'dobradica', 'haste', 'eixo', 'mola', 'suporte_rolo_transferencia', 'film_bias', 'cabo_flat', 'cabo_painel', 'cabo_grampeador', 'cabo_wifi', 'cabo_tag', 'cabo_scanner', 'scanner',
+    'placa_scanner', 'fundo_branco', 'grampos', 'tampa_grampeador', 'plaqueta', 'hdd', 'emmc', 'memoria', 'wireless', 'nfc', 'fax', 'tpm', 'usb_interno', 'fih', 'leitor_cartao',
+    'kit_acessibilidade', 'teclado', 'sobreposicao_teclado', 'tampa_teclado', 'moldura_painel'];
+  const hp = T.PART_GROUPS.hp;
+  check(`levantamento E52645: os ${NEW_IDS.length} grupos novos existem, todos "proposto"`, NEW_IDS.filter(id => { const g = hp.find(x => x.id === id); return !g || g.status !== 'proposto'; }), []);
+  // cada termo (português, dia a dia e inglês) e cada alias do grupo novo cai nele mesmo (1º grupo da lista)
+  const wrong = [];
+  for (const id of NEW_IDS) { const g = hp.find(x => x.id === id); for (const t of [...g.terms, ...(g.aliases || [])]) if (ids(t, 'hp')[0] !== id) wrong.push(`${t} → ${ids(t, 'hp').join('+')}`); }
+  check('grupos novos: todo termo e alias cai no próprio grupo', wrong, []);
+  const NEW_TERMS = { fusor: ['fuser kit', 'kit de fusor', 'kit do fusor'], rolo_pressao: ['rolo pressor'],
+    rolo_pegador: ['rolete pickup', 'rolo pickup', 'puxador de papel', 'rolete de captação', 'rolo de captação', 'rolo de tração', 'roletes de tração'],
+    rolo_separador: ['roller, separation', 'almofada de separação', 'separador', 'separador de papel'],
+    kit_rolos: ['roller and pad', 'roller, tray', 'kit de roletes', 'rolo da bandeja manual', 'rolo da bandeja 1', 'rolo do bypass', 'rolo da gaveta'],
+    rolo_transferencia: ['roller, transfer'], formatadora: ['formatador', 'placa do formatador', 'placa principal'], fonte: ['placa fonte', 'placa da fonte'],
+    fonte_alta: ['power supply, high-voltage'], laser: ['laser scan'], painel: ['tela do painel', 'tela sensível ao toque'],
+    adf: ['alimentador automático de documentos', 'adf whole unit'],
+    kit_rolos_adf: ['document feeder maintenance kit', 'adf roller replacement kit', 'adf maintenance replacement roller kit', 'kit de substituição do cilindro do alimentador automático de documentos', 'cilindro do adf', 'roletes do adf'],
+    duplex: ['duplex paper delivery assembly', 'duplex paper delivery', 'saída do duplex'], grampeador: ['stapler unit', 'stapler/stacker'] };
+  const wrong2 = [];
+  for (const [id, ts] of Object.entries(NEW_TERMS)) for (const t of ts) if (ids(t, 'hp')[0] !== id) wrong2.push(`${t} → ${ids(t, 'hp').join('+')}`);
+  check('termos novos dos grupos antigos caem no grupo certo', wrong2, []);
+  check('"staple cartridge"/"cartucho de grampos" saíram do grampeador e foram para grampos', [ids('staple cartridge', 'hp'), ids('cartucho de grampos', 'hp'), hp.find(g => g.id === 'grampeador').terms.includes('staple cartridge')], [['grampos'], ['grampos'], false]);
+  check('"cassete 02" = "cassette 2" = Tray 2; "cassete 3" = Tray 3', [T.normalizeText('cassete 02'), ids('cassete 02', 'hp'), ids('cassete 3', 'hp')], ['cassete 2', ['tray_2'], ['tray_3']]);
+  check('correia, rolo de pressão, película, resistência, termistor e termostato procuram também o fusor (also)',
+    ['correia do fusor', 'rolo pressor', 'película do fusor', 'resistência do fusor', 'termistor', 'termostato'].map(q => ids(q, 'hp')),
+    [['correia_fusor', 'fusor'], ['rolo_pressao', 'fusor'], ['pelicula_fusor', 'fusor'], ['resistencia_fusor', 'fusor'], ['termistor', 'fusor'], ['termostato', 'fusor']]);
+  check('partGroupsIn(…, { also: false }) = só os grupos da pergunta', T.partGroupsIn('correia do fusor', 'hp', { also: false }).map(g => g.id), ['correia_fusor']);
+  check('o termo mais longo ganha na pergunta: "fonte do fusor", "moldura do painel", "cilindro do ADF", "roletes do ADF", "rolo da bandeja manual", "tampa do cartucho de grampos"',
+    ['fonte do fusor', 'moldura do painel', 'cilindro do ADF', 'roletes do ADF', 'rolo da bandeja manual', 'tampa do cartucho de grampos'].map(q => ids(q, 'hp')),
+    [['fonte_fusor'], ['moldura_painel'], ['kit_rolos_adf'], ['kit_rolos_adf'], ['kit_rolos'], ['grampos']]);
+  check('"bucha do rolo pressor" → bucha + rolo de pressão (+ fusor pelo also)', ids('bucha do rolo pressor', 'hp').sort(), ['bucha', 'fusor', 'rolo_pressao']);
+}
 check('"gaveta 1" da HP procura "tray 2" nos trechos, não "gaveta 1"', T.searchTermsOf(T.partGroupsIn('gaveta 1', 'hp')).includes('tray 2') && !T.searchTermsOf(T.partGroupsIn('gaveta 1', 'hp')).includes('gaveta 1'), true);
 check('marca desconhecida → nenhum grupo', ids('fusor', 'canon'), []);
 const proposed = Object.entries(T.PART_GROUPS).flatMap(([b, gs]) => gs.filter(g => g.status === 'proposto').map(g => `${b}:${g.id}`));
@@ -84,6 +125,39 @@ check('"Holder, transfer roller" não conta para o rolo de transferência; "Tran
   [T.partScore('Holder, transfer roller right RC4-3134-000CN Holder, transfer roller left RM1-5421-000CN', ['transfer roller'], null), T.partScore('Transfer roller part number: RM2-2039-000CN', ['transfer roller'], null)], [0, 2]);
 check('"Fuser motor" não conta para o fusor; tensão certa ganha 1 ponto',
   [T.partScore('M14 Fuser motor JC31-00144G', ['fuser'], null), T.partScore('U32-3 Fuser unit 220V 5PN77-67001', ['fuser unit'], '220')], [0, 3]);
+// Levantamento do E52645, item 2: o termo mais longo ganha também DENTRO do trecho (termo de outro grupo da marca)
+{
+  const sc = (line, q) => T.partScore(line, T.searchTermsOf(T.partGroupsIn(q, 'hp')), null, 'hp');
+  const L = [
+    ['Fixing (fuser) power supply (FPS) 110V-127V RM2-7948-000CN', 'fonte', 'fonte do fusor'],
+    ['Power supply, high-voltage (HVPS) (M507/E50145/M528/E52645) RM3-7424-000CN', 'fonte', 'fonte de alta tensão'],
+    ['Fixing (fuser) power supply (FPS) 220V-240V RM2-7949-000CN', 'fusor', 'fonte do fusor'],
+    ['Keyboard overlay kit 5851-6019', 'teclado', 'sobreposição do teclado'],
+    ['Document feeder maintenance kit; estimated life: 150,000 pages – B5L52-67903', 'adf', 'kit de rolos do ADF'],
+    ['White backing (document feeder) 5851-6570', 'adf', 'fundo branco'],
+    ['1x550-sheet paper feeder controller PC board RM2-7944-000CN', 'alimentador de papel opcional', 'placa do alimentador'],
+  ];
+  check('linha de tabela: 0 ponto no grupo errado, ponto no grupo certo (FPS, HVPS, Keyboard overlay, Document feeder maintenance kit, White backing, placa do 550)',
+    L.map(([l, bad, good]) => [sc(l, bad), sc(l, good) > 0]), L.map(() => [0, true]));
+  check('"For duplex models" (placa DC) não conta para o duplex; "Sticker, stapler cartridge replacement" não conta para o grampeador',
+    [sc('DC controller PC board (PCA) For duplex models RM3-7475-010CN', 'duplex'), sc('DC controller PC board (PCA) For duplex models RM3-7475-010CN', 'placa dc') > 0,
+      sc('Sticker, stapler cartridge replacement B5L24-00035', 'grampeador')], [0, true, 0]);
+  check('parêntese aberto depois de termo de outro grupo não conta: "Image scanner assembly (includes white backing …)" não é o fundo branco; "White backing kit" é',
+    [sc('Image scanner assembly (includes white backing and retention clips) F2A76-67914', 'fundo branco'), sc('5851-6570 White backing kit (with instruction guide)', 'fundo branco') > 0], [0, true]);
+  check('termo mais longo de outro grupo que começa dentro do acerto: "1x550-sheet paper feeder controller PC board" é a placa; "Transfer Roller Kit" continua o rolo de transferência (P4)',
+    [sc('1x550-sheet paper feeder controller PC board RM2-7944-000CN', 'alimentador de papel opcional'), sc('1x550-sheet paper feeder controller PC board RM2-7944-000CN', 'placa do alimentador'),
+      sc('A 5851-7207 Transfer Roller Kit Transfer roller A RM2-6800-000CN', 'rolo de transferência')], [0, 2, 4]);
+  check('"Tool, exchange pickup roller" (ferramenta) não conta para o rolo pegador', sc('RC5-3827-000CN Tool, exchange pickup roller 1 Not applicable', 'rolo pegador'), 0);
+  // retirados por derrubar casos (Decisões pendentes do relatório): "touch screen"/"touchscreen" (painel), "stand and cabinet" (gabinete)
+  // e "rolete separador" tiravam da IA o número que a main trazia; "fixing (fuser) assembly"/"fixing assembly"/"fixing unit" tiravam do
+  // I1/I1b a tabela do fusor do E52645 ("Fuser assembly - For 110 VAC … RM2-2585 / RM2-2586").
+  check('retirados por derrubar casos: "touch screen", "touchscreen", "stand and cabinet", "fixing assembly", "fixing unit" sem grupo; "rolete separador" = rolete + separador',
+    ['touch screen', 'touchscreen', 'stand and cabinet', 'fixing assembly', 'fixing unit', 'rolete separador'].map(q => ids(q, 'hp').sort()),
+    [[], [], [], [], [], ['bandeja_manual', 'kit_rolos', 'kit_rolos_adf', 'rolete', 'rolo_alimentacao', 'rolo_pegador', 'rolo_separador']]);
+  check('conflito "rolo da gaveta" (kit de rolos) × "gaveta 1" (Tray 2): "rolo da gaveta 1" → os dois; "rolo da gaveta" → só o kit; "rolo da bandeja 1" → só o kit',
+    ['qual o código do rolo da gaveta 1?', 'rolo da gaveta', 'rolo da bandeja 1'].map(q => ids(q, 'hp')), [['kit_rolos', 'tray_2'], ['kit_rolos'], ['kit_rolos']]);
+  check('sem a marca (chamada antiga) o ponto é o de antes', T.partScore('Fixing (fuser) power supply (FPS) 110V-127V RM2-7948-000CN', ['fuser'], null) > 0, true);
+}
 check('formato Samsung (JC93-01850A, JC44-00235C) é reconhecido como part number', ['JC93-01850A', 'JC44-00235C'].every(p => new RegExp(T.PART_NUMBER_SOURCE).test(p)), true);
 
 const A = await import(pathToFileURL(resolve(ROOT, 'scripts/eval/assemble.mjs')).href);
@@ -99,7 +173,16 @@ const groupOf = (brand, id) => T.PART_GROUPS[brand].find(g => g.id === id);
 console.log('\n[regras na busca] a pergunta cai na peça certa');
 {
   const q1 = newChunks('mfpe52645', 'qual o código da gaveta 1?');
-  check('E52645 "qual o código da gaveta 1?" → trecho com número da Tray 2 (cassette RM2-5690/5701/5691 ou kit F2A68-67914)', hasTarget(q1, B.alvos.mfpe52645.tray_2), true);
+  check('E52645 "qual o código da gaveta 1?" → trecho com número da Tray 2 (cassette RM2-5690, RM2-5758, kit de rolos RM2-5752/J8H60-67903 ou separador RM2-5745)', hasTarget(q1, B.alvos.mfpe52645.tray_2), true);
+  // vaga da peça: a peça pedida antes da do also — E826 "correia do fusor"/"rolo de pressão" seguem com o trecho que cita a peça (como na main);
+  // no E52645, sem número da correia/rolo, o fusor (RM2-2585/RM2-2586) entra
+  check('vaga da peça: E826 "correia do fusor" e "rolo de pressão" → trecho que cita fuser belt / pressure roller; E52645 → número do fusor',
+    [newChunks('hp_e826', 'correia do fusor').some(t => /fuser belt/i.test(t)), newChunks('hp_e826', 'rolo de pressão').some(t => /pressure roller/i.test(t)),
+      hasTarget(newChunks('mfpe52645', 'correia do fusor'), ['RM2-2585', 'RM2-2586']), hasTarget(newChunks('mfpe52645', 'rolo de pressão'), ['RM2-2585', 'RM2-2586'])], [true, true, true, true]);
+  check('E52645 "roletes da gaveta 2" → trecho com RM2-5752 ou J8H60-67903', hasTarget(newChunks('mfpe52645', 'roletes da gaveta 2'), ['RM2-5752', 'J8H60-67903']), true);
+  check('E52645 "roletes do ADF" → trecho com W5U23-67901 ou B5L52-67903', hasTarget(newChunks('mfpe52645', 'roletes do ADF'), ['W5U23-67901', 'B5L52-67903']), true);
+  check('E52645 "roletes da bandeja manual" e "Qual o código do rolo da bandeja manual?" (o P3) → trecho com F2A68-67914',
+    ['roletes da bandeja manual', 'Qual o código do rolo da bandeja manual?'].map(q => hasTarget(newChunks('mfpe52645', q), ['F2A68-67914'])), [true, true]);
   const bp = newChunks('ricoh_imc3000', 'bandeja manual atolando');
   check('IM C3000 "bandeja manual atolando" → trecho do bypass', bp.some(t => /bypass/i.test(t)), true);
   const ric = ctx.MANUALS.find(m => m.id === 'ricoh_mp2555_series'), rk = [...new Set(ric.searchKeys)], qs1 = 'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?';
@@ -189,13 +272,16 @@ check('zerar contador: nenhuma perda e todas as perguntas recebem o trecho do re
 console.log('\n[sem peça] perguntas sem peça do dicionário (ou com verbo que não pega a peça): busca igual à de antes');
 {
   const S = ctx.S, qs = ['como configurar o e-mail', 'erro 49.38.07', 'SC541-01', 'papel amassando na saída', 'atualizar firmware',
-    'como resetar a impressora', 'como trocar o idioma do painel', 'tirar o papel preso do fusor', 'como limpar o vidro do scanner', 'como troca?'];
+    'como resetar a impressora', 'como trocar o idioma do painel', 'tirar o papel preso do fusor', 'como troca?'];
   const diff = [];
   for (const m of ctx.MANUALS) for (const q of qs) {
     const keys = [...new Set(m.searchKeys)];
     if (!same(S.searchManualForChat(q, keys, m.brand), keys.flatMap(k => S.searchManual(q, k, 3)))) diff.push(`${m.id}: ${q}`);
   }
   check(`${qs.length} perguntas × ${ctx.MANUALS.length} equipamentos sem mudança`, diff, []);
+  // saiu da lista acima de propósito: "vidro do scanner" agora é peça (grupo scanner) e o procedimento certo entra
+  check('E52645 "como limpar o vidro do scanner" → trecho "Check the scanner glass for dirt and smudges" (procedimento de limpeza)',
+    newChunks('mfpe52645', 'como limpar o vidro do scanner').some(t => /Check the scanner glass for dirt and smudges/.test(t)), true);
 }
 
 console.log('\n[guardas] nada de null/undefined; sem marca → busca de antes; preparo em segundo plano');

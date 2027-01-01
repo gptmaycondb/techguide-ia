@@ -213,16 +213,19 @@ export function searchManualForChat(query, searchKeys, brand) {
     for (const k of keys) { const top = scoreManual(expanded, k)[0]; if (top && (!best || top.score > best.score)) best = top; }
     return best && best.text;
   };
+  // a peça pedida vem antes da peça do "also" (a correia do fusor antes do fusor; o fusor entra se a correia não tem número)
+  const ownTerms = searchTermsOf(partGroupsIn(query, brand, { also: false }));
+  const hasAlso = ownTerms.length < terms.length;
   const part = new Map();
   for (const k of keys) {
     const prep = preparedChunks(k), chunks = searchData[k] || [];
     prep.forEach((p, i) => {
-      const s = partScorePrepared(p, terms, volt);
-      if (s > 0 && !part.has(chunks[i].t)) part.set(chunks[i].t, { part: s, kw: scoreChunk(qAll, chunks[i]) });
+      const s = partScorePrepared(p, terms, volt, brand);
+      if (s > 0 && !part.has(chunks[i].t)) part.set(chunks[i].t, { part: s, own: hasAlso && ownTerms.length ? partScorePrepared(p, ownTerms, volt, brand) : 0, kw: scoreChunk(qAll, chunks[i]) });
     });
   }
   const withPart = [...part.entries()].map(([text, v]) => ({ text, ...v }))
-    .sort((a, b) => b.part - a.part || b.kw - a.kw);
+    .sort((a, b) => b.own - a.own || b.part - a.part || b.kw - a.kw);
   const uniq = list => list.filter((t, i) => typeof t === 'string' && t && list.indexOf(t) === i);
   if (asksNumber) {
     // sem linha de tabela (Ricoh, ou peça sem número): o melhor trecho com os sinônimos; sem ele, a base
