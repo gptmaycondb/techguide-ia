@@ -201,7 +201,7 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('só o de outro modelo, diz o modelo mas não diz que a compatibilidade não consta → reprova', ev('Fusor 110V (M501/E52545): RM2-5679-000CN').length, 1);
   check('só o de outro modelo, com o modelo e "compatibilidade … não consta" → passa',
     ev('Fusor 110V do M501/E52545: RM2-5679-000CN. A compatibilidade com o E52645 não consta no manual.'), []);
-  check('evaluateAnswer: com expect.model roda a conferência; sem, não', [details(C.evaluateAnswer({ answer: get(r2, 'I1'), sentText: i1.system, query: caseI1.q, expect: { model: 'E52645' } })).filter(d => d.includes('outro modelo') || d.includes(' é de ')).length, C.evaluateAnswer({ answer: get(r2, 'I1'), sentText: i1.system, query: caseI1.q }).filter(f => f.check === 'peça de outro modelo').length], [2, 0]);
+  check('evaluateAnswer: com expect.model roda a conferência da tabela nos trechos; sem, não', [details(C.evaluateAnswer({ answer: get(r2, 'I1'), sentText: i1.system, query: caseI1.q, expect: { model: 'E52645' } })).filter(d => d.includes('listado junto')).length, details(C.evaluateAnswer({ answer: get(r2, 'I1'), sentText: i1.system, query: caseI1.q })).filter(d => d.includes('listado junto')).length], [2, 0]);
 
   // I1b: a montagem traz a mensagem "Fuser Kit low" (RM2-5679/RM2-5692 sem modelo) e NÃO traz a tabela com os modelos.
   const caseI1b = list.find(x => x.id === 'I1b'), i1b = buildCase(ctx, caseI1b, 'tech');
@@ -243,8 +243,8 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
 
   const fmt = ctx.FORMAT_INSTRUCTION;
   check('H1: a regra de SP não tem mais a frase pronta antiga', [fmt.includes('se pedirem SP num equipamento HP, diga que não se aplica'), fmt.includes('SP (Service Program) só existe na Ricoh')], [false, true]);
-  check('prompt: regra de peças (só o do equipamento; outro modelo → dizer de qual e que a compatibilidade não consta) e (Complemento) só fora dos trechos',
-    ['Dê só o part number deste equipamento', 'use só a linha dele', 'vale a atribuição', 'diga de qual é e que a compatibilidade não consta', 'não escolha: mostre todos', 'que a compatibilidade com este equipamento não consta no manual', 'é preciso confirmar o número antes de comprar', 'Nunca afirme compatibilidade que o trecho não afirma', 'mesmo traduzido ou resumido, vai sem (Complemento)', 'Não repita nem cite estas regras na resposta'].filter(t => !fmt.includes(t)), []);
+  check('prompt: regra de peças (siga a anotação; só o do equipamento; outro modelo → dizer de qual; sem modelo → todos + aviso) e (Complemento) só fora dos trechos',
+    ['pode vir anotado ([peça do …])', 'O anotado como deste equipamento é a resposta: dê esse, mesmo que outro trecho traga outro número', '"Não consta" só se nenhum trecho tiver o número deste equipamento', '(ex.: verificar conectores, reiniciar o equipamento)', 'se citar o de outro modelo, diga de qual é', 'Sem anotação, use o modelo do trecho', 'não escolha, mostre todos', 'diga que a compatibilidade não consta no manual', 'é preciso confirmar o número antes de comprar', 'Nunca afirme compatibilidade que o trecho não afirma', 'mesmo traduzido ou resumido, vai sem (Complemento)', 'Não repita nem cite estas regras na resposta'].filter(t => !fmt.includes(t)), []);
   // ── Série (S1) ──
   const caseS1 = list.find(x => x.id === 'S1'), s1 = buildCase(ctx, caseS1, 'tech');
   check('S1 no roteiro: ricoh_mp2555_series, perModel SP3-030-062 (2555/3055) e SP3-030-121 (3555)',
@@ -277,6 +277,55 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     const gem15 = read('scripts/eval/fixtures/sc672_gemini_2025-12-15.txt'), cla15 = read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt');
     check('casos antigos do #80 iguais com os trechos (SC672 Gemini 15/12 reprova igual; Claude 15/12 passa igual)',
       [details(C.checkPortuguese(gem15, e6b.system)), details(C.checkPortuguese(cla15, e6b.system))], [details(C.checkPortuguese(gem15)), []]); }
+  // PR #92 ajuste A: com ownParts, resposta sem nenhum número do equipamento reprova (falso passe do I1b)
+  { const r92 = JSON.parse(read('scripts/eval/fixtures/gemini_pr92_rodada1.json')).respostas;
+    const caseI1bA = list.find(c => c.id === 'I1b');
+    const evA = ans => details(C.checkForbiddenParts(ans, caseI1bA.expect.forbiddenParts, caseI1bA.expect.ownParts));
+    check('I1b real do #92 ("Esse número não consta", sem peça) → reprova: não deu a peça deste equipamento',
+      evA(r92.find(r => r.id === 'I1b').answer), ['não deu a peça deste equipamento (RM2-2585/RM2-2586)']);
+    check('I1b só com RM2-2585/RM2-2586 → passa', evA('Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN'), []);
+    check('sem ownParts (outros casos) → resposta sem peça não reprova por isso', details(C.checkForbiddenParts('Não consta.', ['RM2-5679'])), []);
+    // ajuste C: anotação copiada na resposta não é tradução
+    const caseE1C = list.find(c => c.id === 'E1'), e1C = buildCase(ctx, caseE1C, 'tech');
+    check('E1 real do #92 (as 2 tentativas, com "(peça do E52645)") → passam em tudo',
+      r92.filter(r => r.id === 'E1').map(r => details(C.evaluateAnswer({ answer: r.answer, sentText: e1C.system, query: caseE1C.q, expect: caseE1C.expect || {} }))), [[], []]);
+    check('linha real do E1 "Stapler/stacker assembly. Part Number: B5L46-60102 (peça do E52645)" → passa no português',
+      details(C.checkPortuguese('x\n• Stapler/stacker assembly. Part Number: B5L46-60102 (peça do E52645)', e1C.system)), []);
+    check('"Check the sensor (peça do E52645)": a anotação sai, a frase em inglês continua reprovando',
+      details(C.checkPortuguese('x\nCheck the sensor (peça do E52645)', e1C.system)), ['frase em inglês']);
+    check('stripAnnotation tira [peça do …], (peça do …), (vale para …), [não é deste equipamento]; o resto fica',
+      ['a RM2-5679 [peça do M501/M506; não é do E52645] b', 'a (vale para o MP 3555)', 'a [não é deste equipamento].', 'a (Controlador travado)'].map(C.stripAnnotation),
+      ['a RM2-5679 b', 'a', 'a.', 'a (Controlador travado)']); }
+
+  // PR #92 rodada 3: decisões 1 e 4
+  { const r2 = JSON.parse(read('scripts/eval/fixtures/gemini_pr92_rodada2.json')).respostas;
+    const cI = list.find(c => c.id === 'I1b'), bI = buildCase(ctx, cI, 'tech');
+    const dump = r2.find(r => r.id === 'I1b' && r.tentativa === 2).answer;
+    const evI = ans => details(C.evaluateAnswer({ answer: ans, sentText: bI.system, query: cI.q, expect: cI.expect }));
+    check('decisão 1: anotação copiada "não é do E52645" vale como aviso no checkForbiddenParts',
+      details(C.checkForbiddenParts(dump, cI.expect.forbiddenParts, cI.expect.ownParts)), []);
+    check('decisão 1: nome do trecho entre parênteses logo depois do número não é tradução ("RM2-2585-000CN (Fuser assembly - For 110 VAC)")',
+      details(C.checkPortuguese('x\nRM2-2585-000CN [peça do E52645] (Fuser assembly - For 110 VAC)', bI.system)), []);
+    check('decisão 1 (trava): o mesmo parêntese, se não estiver nos trechos, continua reprovando',
+      details(C.checkPortuguese('x\nRM2-2585-000CN (Fuser unit for the printer)', bI.system)), ['inglês (tradução)']);
+    check('decisão 4: o despejo cru real (I1b 2 da rodada 2) reprova só por falta de frase em português', evI(dump), ['nenhuma frase em português (só números e nomes do manual)']);
+    check('decisão 4: o mesmo despejo com 1 frase dizendo qual pedir → passa',
+      evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump), []);
+    check('decisão 4: N1 curto real ("…não consta nos manuais deste equipamento.") passa na regra', details(C.checkHasPortuguese(r2.find(r => r.id === 'N1').answer)), []);
+    check('decisão 4: resposta curta só com a peça do equipamento (I1 do #90) não precisa de frase',
+      C.citesOtherModel('Fuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN', bI.system, cI.expect.forbiddenParts), false);
+    check('decisão 4: nota do servidor copiada ("[part number do …; não é do E52645]") conta como citar outro modelo',
+      C.citesOtherModel('Fuser assembly 110V: [part number do M501/M506; não é do E52645]', bI.system), true); }
+
+  // Ajuste (a): parêntese no fim da linha que só traz o modelo não é tradução
+  { const r2s1 = JSON.parse(read('scripts/eval/fixtures/gemini_pr91_s1_rodada2.json')).respostas;
+    check('fixture real (PR #91 rodada 2, S1 1 e 2): "… (para MP 3555 SP/4055 SP)" no fim → passa em tudo',
+      r2s1.map(a => details(C.evaluateAnswer({ answer: a.answer, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }))), [[], []]); }
+  check('"Check the sensor (para MP 3555)": o parêntese sai, a frase em inglês continua reprovando',
+    details(C.checkPortuguese('x\nCheck the sensor and replace it (para MP 3555)', s1.system)), ['frase em inglês']);
+  check('parêntese com tradução de verdade continua sendo lido como tradução ("Controller stalled (Controlador travado)")',
+    details(C.checkPortuguese('x\nController stalled (Controlador travado)', s1.system)), ['inglês (tradução)']);
+  check('stripModelParen só tira parêntese com número de modelo', ['a (para MP 3555 SP/4055 SP)', 'a (MP 2555 e MP 3055)', 'a (Line speed 2)', 'a (para todos)', 'a (e MP)'].map(C.stripModelParen), ['a', 'a', 'a (Line speed 2)', 'a (para todos)', 'a (e MP)']);
   check('prompt: regra de série (todo modelo da série é deste; valor por modelo; linha com modelo da série vale; nunca generalizar)',
     ['Série (ex.: MP 2555/3055/3555): todo modelo da série é deste equipamento', 'dê o de cada modelo da série, com o modelo', '"MP 3555 SP/4055 SP" vale para o MP 3555', 'Nunca generalize para a série o que o trecho dá só para alguns modelos'].filter(t => !fmt.includes(t)), []);
   const ideal = 'Equipamentos HP não usam SP.\nPara ajustar a densidade: Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner.';

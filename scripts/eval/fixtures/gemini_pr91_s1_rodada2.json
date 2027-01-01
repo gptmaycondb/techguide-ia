@@ -1,0 +1,15 @@
+{
+  "origem": "2ª avaliação real no PR #91 (commit 8f886cb, run 53025180714, roteiro, 31/12); respostas do S1 sem alteração. A 1ª reprovou no português pelo parêntese de modelo \"(para MP 3555 SP/4055 SP)\".",
+  "respostas": [
+    {
+      "id": "S1",
+      "tentativa": 1,
+      "answer": "SP3-030-062 Initial µ count (Line speed 3) (para MP 2555 SP/3055 SP)\nSP3-030-121 Initial µ count (Line speed 2) (para MP 3555 SP/4055 SP)\nSP3-030-061 Initial µ count (Line speed 1) (para MP 5055 SP/6055 SP)"
+    },
+    {
+      "id": "S1",
+      "tentativa": 2,
+      "answer": "Para MP 2555 SP/3055 SP: SP3-030-062 Initial mu count (Line speed 3).\nPara MP 3555 SP/4055 SP: SP3-030-121 Initial mu count (Line speed 2).\nPara MP 5055 SP/6055 SP: SP3-030-061 Initial mu count (Line speed 1)."
+    }
+  ]
+}

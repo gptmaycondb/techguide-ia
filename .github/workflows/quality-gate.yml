@@ -56,6 +56,9 @@ jobs:
       - name: test_eval_gemini (avaliação com o Gemini real — conferências e executor, sem chave e sem rede)
         run: node scripts/test_eval_gemini.js
 
+      - name: test_part_models (mapa part number → modelos, anotação dos trechos e o que o sync leva ao Render)
+        run: node scripts/test_part_models.js
+
       # ── App e web juntos (portão único): export Android + export web + smoke web ──
       - name: Export Android (JS sem bytecode; sha256 no resumo do job)
         run: |

@@ -253,7 +253,13 @@ git commit -m "chore: reindexar manuais"
 ### Deploy
 
 O deploy é automático via GitHub Actions no push para `main`:
-- **Alterações em `backend/`** → `sync-backend.yml` atualiza `gptmaycondb/manuais-hp` via GitHub API → Render faz redeploy automático (~2 min).
+- **Alterações em `backend/`** → `sync-backend.yml` atualiza `gptmaycondb/manuais-hp` via GitHub API → Render faz redeploy automático (~2 min). O sync copia `server.js`, `package*.json`, `part_annotate.js` e `part_models.json`. **Arquivo novo que o `server.js` carregar do disco entra no `cp`, no `git add` e nos `paths` do sync** — o `test_part_models.js` falha se faltar, e sobe o servidor numa pasta só com o que o sync copia.
+
+### Mapa "part number → modelos" (peças da família)
+
+`backend/part_models.json` é **gerado** por `node scripts/build_part_models.mjs` a partir das tabelas de peças do `search_index.json` (não editar à mão; `--check` no teste falha se estiver desatualizado, `--report` lista os números "de outro modelo" e os contraditórios para conferir a olho). O servidor (`backend/part_annotate.js`) anota cada part number dos TRECHOS: `[peça do E52645]` ou `[peça do M501/…; não é do E52645]`; número sem modelo fica como está. O equipamento sai do `manualId` (quando o app mandar) ou do 1º parágrafo do prompt. Regras: lista **fechada** de modelos por família (conectores como P501 não contam); direção pelo cabeçalho da tabela (ambíguo → sem modelo); veredito conservador ("deste" se alguma ocorrência lista o equipamento). No E62655, as tabelas do M607–M612 (mesmo motor) ficam fora. Reindexou? Rode o gerador e confira o `--report`. O `manualId` vem do cliente: só vale string `[a-z0-9_]` (até 64) que seja chave própria do mapa; o resto cai no prompt.
+
+**Orçamento do prompt:** o `FORMAT_INSTRUCTION` tem teto de 5000 caracteres (`test_backend.js`). Regra nova só entra tirando outra, ou com decisão explícita do revisor.
 - **APK** → `build.yml` gera o APK no runner; baixar em Actions → Artifacts.
 
 Não há deploy manual. Merge na `main` é o gatilho.

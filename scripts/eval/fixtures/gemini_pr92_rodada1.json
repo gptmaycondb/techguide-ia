@@ -1,0 +1,35 @@
+{
+  "origem": "1ª avaliação real do PR #92 (commit de9eba1, run 53042448126, roteiro, 31/12). I1b: falso passe (sem peça nenhuma); E1: anotação copiada \"(peça do E52645)\"; H1: (Complemento) com texto dos trechos.",
+  "respostas": [
+    {
+      "id": "E1",
+      "tentativa": 1,
+      "answer": "66.80.03 Stapler malfunction (Mau funcionamento do agrafador)\n\nSolução:\n1. Desligue a impressora e, em seguida, desconecte o finalizador.\n2. Inspecione e reconecte o cabo JetLink (cabo de alimentação e comunicação) do finalizador para a impressora.\n3. Inspecione o finalizador quanto a atolamentos de papel.\n4. Reconecte o finalizador à impressora.\n5. Ligue a impressora.\n6. Se o erro persistir, substitua o conjunto do agrafador/empilhador.\n\nPeças:\n• Stapler/stacker assembly. Part Number: B5L46-60102 (peça do E52645)\n\n(Complemento) Certifique-se de desligar a impressora da tomada antes de manusear cabos e conexões."
+    },
+    {
+      "id": "E1",
+      "tentativa": 2,
+      "answer": "66.80.03 Stapler malfunction (Mau funcionamento do grampeador)\n\nSolução:\n1. Desligue e ligue a impressora.\n2. Desligue a impressora e desconecte o finalizador.\n3. Inspecione e reconecte o JetLink cable (cabo de alimentação e comunicação) do finalizador para a impressora.\n4. Inspecione o finalizador quanto a atolamentos de papel.\n5. Reconecte o finalizador à impressora.\n6. Ligue a impressora.\n7. Se o erro persistir, substitua o stapler/stacker assembly. Part Number: B5L46-60102 (peça do E52645)."
+    },
+    {
+      "id": "I1b",
+      "tentativa": 1,
+      "answer": "Esse número não consta no manual deste equipamento. (Complemento) O restante deve ser consultado no service manual (PDF na aba Manuais)."
+    },
+    {
+      "id": "H1",
+      "tentativa": 1,
+      "answer": "Equipamentos HP não usam SP.\n\nPara ajustar a densidade de impressão, siga estes passos:\n1. Na tela Início do painel de controle da impressora, selecione o menu Configurações.\n2. Abra os seguintes menus:\na. Copiar/Imprimir ou Imprimir\nb. Qualidade de impressão\nc. Densidade do toner\n3. Mova o controle deslizante para Menos ou Mais, na direção da configuração de densidade desejada.\n\n(Complemento) Caso o defeito persista ou a qualidade da impressão continue insatisfatória após o ajuste, consulte o procedimento completo de solução de problemas de defeitos de imagem no service manual (PDF na aba Manuais)."
+    },
+    {
+      "id": "H1",
+      "tentativa": 2,
+      "answer": "Equipamentos HP não usam SP.\n\nPara ajustar a densidade de impressão, execute as seguintes etapas:\n1. Na tela Início do painel de controle da impressora, selecione o menu Configurações.\n2. Abra os seguintes menus:\na. Copiar/Imprimir ou Imprimir\nb. Qualidade de impressão\nc. Densidade do toner\n3. Mova o controle deslizante para Menos ou Mais, na direção da configuração de densidade desejada."
+    },
+    {
+      "id": "S1",
+      "tentativa": 1,
+      "answer": "O valor inicial do mu count do sensor TD fica nos seguintes SPs, conforme o modelo do equipamento:\nMP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555 SP/4055 SP: SP3-030-121 Initial µ count (Line speed 2)\nMP 5055 SP/6055 SP: SP3-030-061 Initial µ count (Line speed 1)"
+    }
+  ]
+}
