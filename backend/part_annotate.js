@@ -37,7 +37,25 @@ function partEquipment(system, manualId, models = DEFAULT) {
 // Depois das peças, a série (annotateSeries, abaixo).
 function annotateParts(system, manualId, models = DEFAULT, { removeOther = false } = {}) {
   const text = String(system == null ? '' : system);
-  return annotateSeries(annotatePartNumbers(text, manualId, models, removeOther), manualId, models, { removeOther });
+  return annotateSeries(annotateServiceTitles(annotatePartNumbers(text, manualId, models, removeOther), manualId, models), manualId, models, { removeOther });
+}
+
+// Títulos do modelo de serviço da HP nos TRECHOS (PR de prompt, T1 do #97): no manual do E826 o bloco "After performing
+// service / Turn the printer power on" vem ANTES do "1. Remove the fuser assembly", e a IA pôs "ligar" como passo de
+// antes do serviço (2/2). Só equipamento HP (os que têm mapa de peças em part_models.json: E52645, E62655, E826);
+// Ricoh não muda. Idempotente: título já seguido de "[" fica.
+const SERVICE_TITLES = [
+  [/\bBefore performing service\b(?!\s*\[)/g, 'Before performing service [antes do serviço]'],
+  [/\bAfter performing service\b(?!\s*\[)/g, 'After performing service [depois do serviço: vai no fim da resposta]'],
+  [/\bPost[- ]service test\b(?!\s*\[)/g, m => `${m} [teste depois do serviço]`],
+];
+function annotateServiceTitles(text, manualId, models = DEFAULT) {
+  const span = trechos(text);
+  if (!span || !partEquipment(text, manualId, models)) return text;
+  const [start, end] = span;
+  let block = text.slice(start, end);
+  for (const [rx, rep] of SERVICE_TITLES) block = block.replace(rx, rep);
+  return text.slice(0, start) + block + text.slice(end);
 }
 
 function trechos(text) {
@@ -164,4 +182,4 @@ function seriesLine(se) {
   return `${SERIES_HEAD}${se.label} (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho${ex}, sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.`;
 }
 
-module.exports = { annotateParts, annotateSeries, seriesEquipment, seriesGroups, seriesLine, partEquipment, loadPartModels, pnBase, START, END, SERIES_HEAD };
+module.exports = { annotateParts, annotateServiceTitles, annotateSeries, seriesEquipment, seriesGroups, seriesLine, partEquipment, loadPartModels, pnBase, START, END, SERIES_HEAD };

@@ -102,12 +102,34 @@ export function stripMenuTranslations(line, chunks) {
   });
 }
 
+// Lista de nomes de peça copiada do trecho (decisão 3 do revisor, E6 t2 do #97): "• Main PCB for SOP, Sub PCB for SOP"
+// é nome de peça (fica como no manual), não frase em inglês. Aceita a linha inteira (fora o marcador "•", "-", "1.")
+// só se: os itens, separados por vírgula, aparecem JUNTOS e na mesma ordem nos trechos (cópia exata, separados por
+// vírgula, "•"/"●" ou espaço); cada item tem até 6 palavras, um substantivo de peça (PCB, board, unit, cable…), e
+// nenhum artigo em inglês (the, a, an) nem verbo no particípio/gerúndio (stalled, installed, loading); sem parêntese.
+// "Controller stalled (Controlador travado)" e "Remove the fuser (Remova o fusor)" continuam reprovando.
+const PART_NOUN_RX = /\b(pcb|pcba|board|unit|assembly|assy|cable|harness|sensor|motor|fan|roller|belt|gear|clutch|solenoid|switch|kit|cartridge|drum|fuser|tray|cover|door|panel|memory|hdd|ssd|lamp|lens|mirror|spring|bushing|bearing|pad|chip|connector|fuse|module|card|controller|feeder|stapler|duplexer)\b/i;
+export function isPartNameListLine(line, chunks) {
+  if (!chunks) return false;
+  const body = String(line).trim().replace(/^(?:\d+[.)]|[•\-–●])\s+/, '').replace(/[.;]\s*$/, '');
+  if (!body || /[()]/.test(body)) return false;
+  const items = body.split(/\s*,\s*/).filter(Boolean);
+  const ok = items.every(it => {
+    const w = it.split(/\s+/);
+    return w.length <= 6 && PART_NOUN_RX.test(it) && !w.some(x => EN_ARTICLES.has(x.toLowerCase()) || /[a-z]{3,}(ed|ing)$/i.test(x));
+  });
+  if (!ok) return false;
+  const rx = new RegExp(items.map(rxEsc).map(t => t.replace(/ /g, '\\s+')).join('\\s*[,•●]?\\s*'));
+  return rx.test(chunks);
+}
+
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
 export function checkPortuguese(answer, sentText = null) {
   const out = [];
   const sentFlat = sentText ? oneSpace(sentText) : null;
   const chunks = sentText ? oneSpace(splitSent(sentText).chunks) : null;
   lines(answer).slice(1).forEach(full => {
+    if (isPartNameListLine(stripAnnotation(full), chunks)) return;
     const line = stripManualName(stripModelParen(stripAnnotation(stripMenuTranslations(full, chunks))), sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);

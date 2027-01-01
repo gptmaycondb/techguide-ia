@@ -227,6 +227,16 @@ function check(name, got, expected) {
     mut('S-M6 (sem a linha do começo)', 'return `${seriesLine(se)}\\n\\n${out}`;', 'return out;', probeS1, srv);
   }
 
+  console.log('\n[títulos do modelo de serviço da HP] "After performing service" vai no fim (T1 do #97)');
+  { const T = 'Voce e um tecnico especialista na HP LaserJet Managed MFP E82650/E82660/E82670.\n\nTRECHOS DO MANUAL:\n\n[1]\nRequired tools Before performing service Turn the printer power off After performing service Turn the printer power on Post service test Print any pages. Post-service test\n\nResponda baseando-se nos trechos acima.\nAfter performing service (fora dos trechos)';
+    const o = A.annotateServiceTitles(T, 'hp_e826');
+    check('HP: os 3 títulos anotados nos trechos', ['Before performing service [antes do serviço]', 'After performing service [depois do serviço: vai no fim da resposta]', 'Post service test [teste depois do serviço]', 'Post-service test [teste depois do serviço]'].map(t => o.includes(t)), [true, true, true, true]);
+    check('HP: fora do bloco dos trechos nada muda', o.endsWith('\nAfter performing service (fora dos trechos)'), true);
+    check('HP: idempotente (2ª passada igual; annotateParts completo também)', [A.annotateServiceTitles(o, 'hp_e826') === o, A.annotateParts(A.annotateParts(T, 'hp_e826', undefined, { removeOther: true }), 'hp_e826', undefined, { removeOther: true }) === A.annotateParts(T, 'hp_e826', undefined, { removeOther: true })], [true, true]);
+    check('Ricoh (sem mapa de peças): não muda', [A.annotateServiceTitles(T.replace('HP LaserJet Managed MFP E82650/E82660/E82670', 'Ricoh MP C3004'), 'ricoh_mpc3004') === T.replace('HP LaserJet Managed MFP E82650/E82660/E82670', 'Ricoh MP C3004')], [true]);
+    check('sem o part_models.json: não muda', A.annotateServiceTitles(T, 'hp_e826', null), T);
+    check('E52645 e E62655 (HP com mapa): anotam; pelo manualId', ['mfpe52645', 'mfpe62655'].map(id => A.annotateServiceTitles(T, id).includes('[depois do serviço: vai no fim da resposta]')), [true, true]); }
+
   console.log('\n[avaliador] conferência pelo mapa (sem precisar da tabela nos trechos)');
   check('só RM2-5679/RM2-5692 no E52645, sem aviso → reprova (2)', C.checkMapParts('Fusor 110V: RM2-5679-000CN\nFusor 220V: RM2-5692-000CN', sys).length, 2);
   check('só RM2-2585/RM2-2586 → passa', C.checkMapParts('Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN', sys), []);

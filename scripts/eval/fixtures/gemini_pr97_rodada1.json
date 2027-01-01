@@ -1,0 +1,53 @@
+{
+  "origem": "PR #97, 1ª avaliação real (run 53192691564), roteiro de 16: respostas de E6, T1, C1, C2, S1 e P1. E6 t2 reprovava só na lista de nomes de peça \"Main PCB for SOP, Sub PCB for SOP\" (decisão 3: aceita); T1 pôs \"ligar\" como passo de antes do serviço (2/2).",
+  "respostas": [
+    {
+      "id": "E6",
+      "manual": "ricoh_mpc3004",
+      "tentativa": 1,
+      "answer": "SC672-11 Controller start up error (Erro de inicialização do controlador)\n\nCausas:\n• Controller stalled (Controlador travado)\n• Board installed incorrectly (Placa instalada incorretamente)\n• Controller board defective (Placa controladora defeituosa)\n• Operation panel connector loose, broken, or defective (Conector do painel de operação solto, quebrado ou defeituoso)\n• Controller late (Controlador atrasado)\n• Communication error (receive) between operation panel and CTL after machine is powered on (Erro de comunicação (recebimento) entre o painel de operação e a controladora após a máquina ser ligada)\n• Communication error (send) between operation panel and CTL after machine is powered on (Erro de comunicação (envio) entre o painel de operação e a controladora após a máquina ser ligada)\n• USB communication path failure (USB cable, IPU) (Falha no caminho de comunicação USB (cabo USB, IPU))\n• CTL boot up error and/or operation panel boot up error due to abnormal break in operations of CTL (Erro de inicialização da controladora e/ou erro de inicialização do painel de operação devido a interrupção anormal nas operações da controladora)\n\nSolução:\n1. Desligue e ligue a energia da máquina.\n2. Siga a ação no fluxograma no manual para determinar a causa e a melhor linha de ação quando o SC672 ocorrer.\n3. Se o SC recorrer após você executar a ação neste fluxograma:\n- Se SC819 (cache error) aparecer no histórico de SC, substitua a placa controladora.\n- Se SC991 (SCS: scs time count level c’) aparecer no histórico de SC, substitua a placa controladora e o cabo USB."
+    },
+    {
+      "id": "E6",
+      "manual": "ricoh_mpc3004",
+      "tentativa": 2,
+      "answer": "SC672-11 Controller start up error (Erro de inicialização do controlador)\n\nCausas:\n• Controlador travado\n• Placa instalada incorretamente\n• Placa controladora defeituosa\n• Conector do painel de operação solto, quebrado ou defeituoso\n• Controlador lento\n• Falha no caminho de comunicação USB (cabo USB, IPU)\n\nSolução:\n1. Desligue e ligue a energia da máquina.\n2. Siga a ação no fluxograma para determinar a causa e o melhor curso de ação quando o SC672 ocorrer.\n3. Se o SC recorrer após você executar a ação neste fluxograma, faça o seguinte:\n- Se SC819 (erro de cache) aparecer no histórico de SC, substitua a placa controladora.\n- Se SC991 (SCS: scs time count level c) aparecer no histórico de SC, substitua a placa controladora e o cabo USB.\n\nPeças:\n• USB cable\n• Main PCB for SOP, Sub PCB for SOP\n• CTL\n• Memory"
+    },
+    {
+      "id": "S1",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 1,
+      "answer": "MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555 SP/4055 SP [vale para o MP 3555]: SP3-030-121 Initial µ count (Line speed 2)"
+    },
+    {
+      "id": "P1",
+      "manual": "hp_e826",
+      "tentativa": 1,
+      "answer": "Fuser unit -100V: 5PN53-67001\nFuser unit -110V: 5PN76-67001\nFuser unit -220V: 5PN77-67001"
+    },
+    {
+      "id": "T1",
+      "manual": "hp_e826",
+      "tentativa": 1,
+      "answer": "Ferramentas necessárias:\n• #2 JIS screwdriver with a magnetic tip\n• Tweezers\n\nAntes do serviço:\n1. Conecte o cabo de alimentação.\n2. Use a chave liga/desliga para ligar a impressora.\n\nRemoção da unidade de fusão:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor para fora da impressora, em linha reta, para removê-lo.\n\nDesembalagem da peça de reposição:\n1. Descarte a peça defeituosa de forma responsável.\n2. Retire a peça de reposição da embalagem, certificando-se de remover todos os materiais de envio, como fitas de transporte.\nNota: Evite tocar na parte esponjosa se a peça for um rolo ou uma base. Proteja peças sensíveis contra descargas eletrostáticas (ESD).\n\nInstalação:\nPara instalar a unidade de reposição, execute os passos de remoção na ordem inversa.\n\nPeças (part numbers):\n• 5PN53-67001 (Fuser unit 100V)\n• 5PN76-67001 (Fuser unit 110V)\n• 5PN77-67001 (Fuser unit 220V)\n\nTeste pós-serviço:\nImprima quaisquer páginas necessárias para garantir que a impressora esteja funcionando corretamente."
+    },
+    {
+      "id": "T1",
+      "manual": "hp_e826",
+      "tentativa": 2,
+      "answer": "Ferramentas necessárias\n• #2 JIS screwdriver with a magnetic tip\n• Tweezers\n\nAntes do serviço\n1. Conecte o cabo de alimentação.\n2. Use o interruptor liga/desliga para ligar a impressora.\n\nRemover o conjunto do fusor\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor diretamente para fora da impressora para removê-lo.\n\nDesembalar o conjunto de substituição\n1. Descarte a peça defeituosa.\nNOTA: A HP recomenda o descarte responsável da peça defeituosa.\n2. Desembalar a peça de substituição da embalagem.\nCUIDADO: Algumas peças são sensíveis a descargas eletrostáticas (ESD). Sempre realize trabalhos de serviço em uma estação de trabalho ou tapete protegido contra ESD. Se não houver uma estação de trabalho ou tapete ESD disponível, toque no chassi de metal para fornecer um aterramento estático antes de tocar em um conjunto sensível a ESD. Proteja os conjuntos sensíveis a ESD colocando-os em bolsas ESD quando estiverem fora da impressora.\nIMPORTANTE: Certifique-se de que todos os materiais de envio (por exemplo, fita de envio) sejam removidos da peça de substituição antes da instalação.\nNOTA: Se a peça de substituição for um rolo ou uma almofada, evite tocar na parte esponjosa dela. Os óleos da pele no rolo ou na almofada podem causar problemas de coleta de papel e/ou de qualidade de impressão. A HP recomenda o uso de luvas descartáveis ao manusear rolos ou almofadas ou lavar as mãos antes de tocá-los.\n3. Para instalar um conjunto, inverta as etapas de remoção.\nNOTA: Quando aplicável, instruções especiais de instalação são fornecidas para um conjunto no final do procedimento de remoção. Sempre leia completamente as instruções de remoção e siga todas as instruções especiais de instalação.\n\nApós o serviço\nTeste pós-serviço\nImprima todas as páginas necessárias para garantir que a impressora esteja funcionando corretamente."
+    },
+    {
+      "id": "C1",
+      "manual": "mfpe52645",
+      "tentativa": 1,
+      "answer": "Fan (FM1): RK2-8068-000CN\nFan (FM2): RK2-8068-000CN"
+    },
+    {
+      "id": "C2",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 1,
+      "answer": "Esse número não consta no manual deste equipamento."
+    }
+  ]
+}

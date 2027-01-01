@@ -444,6 +444,24 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     check('nome da peça: "Fuser 110V" = 1 palavra principal (tensão não conta) → "Fuser: RM2-1111-000CN" passa; "110V: RM2-1111-000CN" reprova',
       [details(C.checkPartNameLine('Fuser: RM2-1111-000CN', one)), details(C.checkPartNameLine('110V: RM2-1111-000CN', one)).length], [[], 1]); }
 
+  // #97 rodada 1: lista de nomes de peça copiada do trecho (E6 t2) e "ligar" como passo de antes (T1)
+  { const fx = JSON.parse(read('scripts/eval/fixtures/gemini_pr97_rodada1.json')).respostas;
+    const cE = list.find(c => c.id === 'E6'), bE = buildCase(ctx, cE, 'tech'), cT = list.find(c => c.id === 'T1'), bT = buildCase(ctx, cT, 'tech');
+    const ptE = l => details(C.checkPortuguese('x\n' + l, bE.system));
+    check('lista de peças (E6): "• Main PCB for SOP, Sub PCB for SOP" (cópia exata do trecho) passa', ptE('• Main PCB for SOP, Sub PCB for SOP'), []);
+    check('lista de peças (E6): com artigo ("Sub PCB for the SOP") não conta como lista', ptE('• Main PCB for SOP, Sub PCB for the SOP'), ['frase em inglês']);
+    check('lista de peças (E6): "Controller stalled (Controlador travado)" e "Remove the fuser (Remova o fusor)" continuam reprovando',
+      [ptE('• Controller stalled (Controlador travado)'), ptE('• Remove the fuser (Remova o fusor)')], [['inglês (tradução)'], ['frase em inglês']]);
+    check('lista de peças: causa com particípio ("Board installed incorrectly, Controller board defective") não é lista de peças',
+      C.isPartNameListLine('• Board installed incorrectly, Controller board defective', C.splitSent(bE.system).chunks.replace(/\s+/g, ' ')), false);
+    check('lista de peças: itens fora de ordem ou que não estão juntos no trecho não contam',
+      C.isPartNameListLine('• Sub PCB for SOP, Main PCB for SOP', C.splitSent(bE.system).chunks.replace(/\s+/g, ' ')), false);
+    const e6 = fx.filter(r => r.id === 'E6'), ev = (a, c, b) => details(C.evaluateAnswer({ answer: a, sentText: b.system, query: c.q, expect: c.expect }));
+    check('E6 real do #97: tentativa 2 passa a passar (só reprovava na lista de peças); tentativa 1 continua reprovando (causas "inglês (tradução)")',
+      [ev(e6[1].answer, cE, bE), ev(e6[0].answer, cE, bE).filter(d => d === 'inglês (tradução)').length >= 5], [[], true]);
+    check('T1 real do #97 (ligar em "Antes do serviço", 2/2) continua reprovando na ordem',
+      fx.filter(r => r.id === 'T1').map(r => ev(r.answer, cT, bT).some(d => d.startsWith('passo de depois do serviço fora da ordem'))), [true, true]); }
+
   // PR de prompt: série dita uma vez (P1 e T1) — respostas reais do #96
   { const fx = JSON.parse(read('scripts/eval/fixtures/gemini_pr96_serie.json')).respostas;
     const E826 = { models: ['E82650', 'E82660', 'E82670'] };
