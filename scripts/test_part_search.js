@@ -49,6 +49,32 @@ const proposed = Object.entries(T.PART_GROUPS).flatMap(([b, gs]) => gs.filter(g 
 console.log(`     grupos "proposto" (para o Maycon conferir): ${proposed.join(', ')}`);
 check('pede número × procedimento', ['Qual o part number do fusor?', 'qual fusor eu peço?', 'como trocar o fusor', 'fusor'].map(q => [T.asksPartNumber(q), T.asksProcedure(q)]),
   [[true, false], [true, false], [false, true], [false, false]]);
+check('PR-1b: formas do verbo (trocar/troca/trocando/troquei/troco, substitui/substituindo, remonto, coloco, replacing…) → troca',
+  ['como trocar o fusor', 'troca do fusor', 'trocando o fusor', 'troquei o fusor e agora?', 'como eu troco o fusor', 'substitui o fusor', 'substituindo o fusor', 'como remonto o fusor', 'coloco o fusor novo como?', 'replacing the fuser', 'reinstall the fuser', 'desmontagem do fusor'].map(q => T.procedureKind(q, 'hp')),
+  Array(12).fill('replace'));
+check('PR-1b: verbo só no passado ("Troquei a PCDU. Em qual SP…", "já troquei o fusor") = troca já feita, sem busca de troca; "troquei o fusor, como trocar o rolo?" e "troquei o fusor, como zerar" seguem',
+  ['Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?', 'já troquei o fusor e continua o erro', 'troquei o fusor, como trocar o rolo pegador?', 'como trocar o fusor'].map(T.procedureDone).concat(T.procedureKind('troquei o fusor, como zerar o contador?', 'hp')),
+  [true, true, false, false, 'reset']);
+check('PR-1b: zerar = zero/zerei/resetar/resetei/redefinir/reset só com contador, kit, suprimento ou peça; "resetar a impressora" não é zerar contador',
+  ['como zerar o contador do fusor', 'zerei o kit e continua a mensagem', 'resetar contador do kit de manutenção', 'redefinir suprimentos', 'how to reset the counter', 'como resetar a impressora', 'reset da impressora'].map(q => T.procedureKind(q, 'hp')),
+  ['reset', 'reset', 'reset', 'reset', 'reset', null, null]);
+check('PR-1b: limpar/limpeza → limpeza; ajustar/ajuste → ajuste', ['como limpar o rolo pegador', 'limpeza do fusor', 'como ajustar o laser', 'ajuste do registro'].map(q => T.procedureKind(q, 'hp')), ['clean', 'clean', 'adjust', 'adjust']);
+check('PR-1b: o verbo pega a peça ("trocar o rolo pegador da bandeja 2", "o fusor, como eu troco?"); "trocar o idioma do painel" e "tirar o papel preso do fusor" não',
+  [['como trocar o rolo pegador da bandeja 2', 'hp'], ['o fusor, como eu troco?', 'hp'], ['como faço para tirar a unidade de fusão', 'ricoh'], ['como trocar o idioma do painel', 'hp'], ['tirar o papel preso do fusor', 'hp']].map(([q, b]) => T.procedureOnPart(q, b)),
+  [true, true, true, false, false]);
+check('PR-1b (ajuste do revisor): verbo SEM objeto + peça em outra parte vale ("o fusor está fazendo barulho, como trocar?", "deu defeito no cilindro, como faço pra trocar?", "fusor com defeito, como troca?"); sem peça ("como troca?") não',
+  ['o fusor está fazendo barulho, como trocar?', 'deu defeito no cilindro, como faço pra trocar?', 'fusor com defeito, como troca?', 'como troca?'].map(q => T.procedureOnPart(q, 'hp')),
+  [true, true, true, false]);
+{
+  const f = T.foldText;
+  check('PR-1b: pontos do procedimento — título "Removal and replacement:" > passo "3. Remove the fuser"; subpeça ("fuser out sensor"), sumário ("....") e negação ("do not replace") não contam',
+    [T.procedureScore(f('Removal and replacement: Fuser Required tools'), 'replace', ['fuser']), T.procedureScore(f('2. Remove the fuser. 3. Close the door.'), 'replace', ['fuser']),
+      T.procedureScore(f('2. Remove the fuser out sensor. 3. Close.'), 'replace', ['fuser']), T.procedureScore(f('Removal and replacement: Fuser ............ 757'), 'replace', ['fuser']),
+      T.procedureScore(f('do not replace the control panel.'), 'replace', ['control panel'])], [5, 4, 0, 0, 0]);
+  check('PR-1b: zerar contador — menu Reset Supplies e "reset the firmware counter" valem; "Reset Supplies Level" (alertas MPS) não; "Manual counter reset" de tabela vale pouco',
+    [T.procedureScore(f('Open the following menus: Manage Supplies Reset Supplies. Select the Reset item to reset the firmware counter.'), 'reset', []),
+      T.procedureScore(f('Reset Supplies Level Use this menu to reset customized settings'), 'reset', []), T.procedureScore(f('Fuser unit 5PN53A 600,000 pages Manual counter reset'), 'reset', ['fuser'])], [9, 0, 4]);
+}
 
 console.log('\n[linha de tabela] a peça vale só na linha do número; subpeça não conta');
 const rows = 'R2 Tray 1 pickup roller JC93-01721A Picks up paper R1 Tray 1 feed roller JC66-05466A Feeds paper R4 Tray 1 reverse roller JC93-01727A Prevents multiple pages';
@@ -76,6 +102,8 @@ console.log('\n[regras na busca] a pergunta cai na peça certa');
   check('E52645 "qual o código da gaveta 1?" → trecho com número da Tray 2 (cassette RM2-5690/5701/5691 ou kit F2A68-67914)', hasTarget(q1, B.alvos.mfpe52645.tray_2), true);
   const bp = newChunks('ricoh_imc3000', 'bandeja manual atolando');
   check('IM C3000 "bandeja manual atolando" → trecho do bypass', bp.some(t => /bypass/i.test(t)), true);
+  const ric = ctx.MANUALS.find(m => m.id === 'ricoh_mp2555_series'), rk = [...new Set(ric.searchKeys)], qs1 = 'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?';
+  check('PR-1b: S1 ("Troquei a PCDU…", troca já feita) — o 1º trecho é o mesmo da busca de antes (o dos SPs por modelo)', ctx.S.searchManualForChat(qs1, rk, 'ricoh')[0] === rk.flatMap(k => ctx.S.searchManual(qs1, k, 3))[0], true);
 }
 
 console.log('\n[bateria de peças] trecho com o número entre os enviados à IA (antes → depois)');
@@ -134,9 +162,34 @@ for (const [eq, parts] of Object.entries(B.alvos)) for (const [id, rx] of Object
 for (const eq of Object.keys(B.alvos)) { const r = proc.filter(x => x.eq === eq); console.log(`  ${eq}: ${count(r, 'before')}/${r.length} → ${count(r, 'after')}/${r.length}`); }
 check('procedimento: nenhuma pergunta que achava o procedimento deixou de achar', proc.filter(x => x.before && !x.after).map(x => `${x.eq}: ${x.q}`), []);
 
-console.log('\n[sem peça] perguntas sem peça do dicionário: busca igual à de antes');
+console.log('\n[procedimento PR-1b] formas do verbo × peças: a frase do procedimento (título/passo de remoção) chega à IA');
+const foldSent = (eq, q, mc) => sent(eq, q, mc).map(T.foldText);
+const foldOld = (eq, q) => { const m = ctx.MANUALS.find(x => x.id === eq); return foldSent(eq, q, [...new Set(m.searchKeys)].flatMap(k => ctx.S.searchManual(q, k, 3))); };
+const hasSnip = (chunks, snips) => chunks.some(c => snips.some(x => c.includes(x)));
+const pp = [];
+for (const [eq, parts] of Object.entries(B.procedimento_pecas.alvos)) for (const [id, snips] of Object.entries(parts)) for (const term of B.procedimento_pecas.termos[id]) for (const v of B.procedimento_pecas.verbos) {
+  const q = v.replace('{t}', term);
+  pp.push({ eq, q, before: hasSnip(foldOld(eq, q), snips), after: hasSnip(foldSent(eq, q), snips) });
+}
+for (const eq of Object.keys(B.procedimento_pecas.alvos)) { const r = pp.filter(x => x.eq === eq); console.log(`  ${eq}: ${count(r, 'before')}/${r.length} → ${count(r, 'after')}/${r.length}${VERBOSE ? '   falha: ' + r.filter(x => !x.after).map(x => x.q).join(' | ') : ''}`); }
+console.log(`  TOTAL: ${count(pp, 'before')}/${pp.length} → ${count(pp, 'after')}/${pp.length}`);
 {
-  const S = ctx.S, qs = ['como configurar o e-mail', 'erro 49.38.07', 'SC541-01', 'papel amassando na saída', 'atualizar firmware'];
+  const semObj = [['hp_e826', 'o fusor está fazendo barulho, como trocar?', B.procedimento_pecas.alvos.hp_e826.fusor], ['hp_e826', 'deu defeito no cilindro, como faço pra trocar?', B.procedimento_pecas.alvos.hp_e826.cilindro],
+    ['mfpe62655', 'fusor com defeito, como troca?', B.procedimento_pecas.alvos.mfpe62655.fusor]];
+  check('verbo sem objeto: os 3 exemplos do revisor recebem o procedimento da peça', semObj.map(([eq, q, sn]) => hasSnip(foldSent(eq, q), sn)), [true, true, true]);
+}
+check('procedimento PR-1b: nenhuma perda e todas as perguntas recebem o procedimento', [pp.filter(x => x.before && !x.after).length, pp.filter(x => !x.after).map(x => `${x.eq}: ${x.q}`)], [0, []]);
+
+console.log('\n[zerar contador] zerar = resetar = reset: o trecho do reset do contador chega à IA');
+const zc = [];
+for (const [eq, snips] of Object.entries(B.zerar_contador.alvos)) for (const q of B.zerar_contador.perguntas) zc.push({ eq, q, before: hasSnip(foldOld(eq, q), snips), after: hasSnip(foldSent(eq, q), snips) });
+for (const eq of Object.keys(B.zerar_contador.alvos)) { const r = zc.filter(x => x.eq === eq); console.log(`  ${eq}: ${count(r, 'before')}/${r.length} → ${count(r, 'after')}/${r.length}`); }
+check('zerar contador: nenhuma perda e todas as perguntas recebem o trecho do reset', [zc.filter(x => x.before && !x.after).length, zc.filter(x => !x.after).map(x => `${x.eq}: ${x.q}`)], [0, []]);
+
+console.log('\n[sem peça] perguntas sem peça do dicionário (ou com verbo que não pega a peça): busca igual à de antes');
+{
+  const S = ctx.S, qs = ['como configurar o e-mail', 'erro 49.38.07', 'SC541-01', 'papel amassando na saída', 'atualizar firmware',
+    'como resetar a impressora', 'como trocar o idioma do painel', 'tirar o papel preso do fusor', 'como limpar o vidro do scanner', 'como troca?'];
   const diff = [];
   for (const m of ctx.MANUALS) for (const q of qs) {
     const keys = [...new Set(m.searchKeys)];

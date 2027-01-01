@@ -1,6 +1,6 @@
 import searchData from '../assets/search_index.json';
 import errorCodesData from '../assets/error_codes_index.json';
-import { partGroupsIn, searchTermsOf, asksPartNumber, asksProcedure, voltageOf, prepareChunk, partScorePrepared } from './partTerms.js';
+import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared } from './partTerms.js';
 
 const SYNONYMS = {
   jam:'atolamento', jams:'atolamento', atolado:'atolamento', preso:'atolamento',
@@ -164,7 +164,9 @@ function scoreChunk(qAll, chunk) {
 // pergunta cita uma peça do dicionário da marca (src/partTerms.js):
 // - pede o número (part number, código, PN, "qual fusor eu peço"): na frente vão até 3 trechos em que o nome
 //   da peça está na linha de um part number (tabela), com bônus pela tensão; depois, a base.
-// - pede procedimento ("como trocar o fusor"): a base, sem mudança (o procedimento não sai do lugar).
+// - pede procedimento ("como trocar/limpar/ajustar o fusor", "como zerar o contador do kit"): na frente vão
+//   até 2 trechos do procedimento da peça (verbo colado ao nome da peça, título "Removal and replacement:",
+//   passos numerados; zerar: a frase de reset do contador); depois, a base.
 // - só cita a peça ("fusor", "fuser 220V"): os 4 primeiros da base ficam; a 5ª vaga (o app usa 5 trechos
 //   do manual) vai para o melhor trecho com o número da peça (se a base ainda não o tem) ou, sem tabela
 //   (Ricoh), para o melhor trecho da pergunta com os sinônimos do dicionário.
@@ -174,12 +176,20 @@ function preparedChunks(key) {
   if (!preparedByKey[key]) preparedByKey[key] = (searchData[key] || []).map(c => prepareChunk(c.t));
   return preparedByKey[key];
 }
+const foldedByKey = {};
+function foldedChunks(key) {
+  if (!foldedByKey[key]) foldedByKey[key] = (searchData[key] || []).map(c => foldText(c.t));
+  return foldedByKey[key];
+}
+const PROC_EN = { replace: 'remove removal replace', clean: 'clean cleaning', adjust: 'adjust adjustment', reset: 'reset counter supplies' };
+export const PROC_FRONT = 2;
 
 // Preparo das tabelas de UMA chave (o ChatScreen chama em segundo plano ao abrir o chat, uma chave por vez,
 // para a 1ª pergunta de peça não pagar o preparo). Devolve true se preparou agora, false se já estava pronto.
 export function preparePartIndex(key) {
-  if (preparedByKey[key] || !searchData[key]) return false;
+  if ((preparedByKey[key] && foldedByKey[key]) || !searchData[key]) return false;
   preparedChunks(key);
+  foldedChunks(key);
   return true;
 }
 
@@ -187,9 +197,11 @@ export function searchManualForChat(query, searchKeys, brand) {
   const keys = [...new Set(searchKeys || [])];
   const base = keys.flatMap(k => searchManual(query, k, 3));
   const groups = partGroupsIn(query, brand);
-  if (!groups.length) return base;
   const asksNumber = asksPartNumber(query);
-  if (!asksNumber && asksProcedure(query)) return base;
+  let kind = asksNumber || !brand ? null : procedureKind(query, brand);
+  if (kind && kind !== 'reset' && procedureDone(query)) kind = null; // "Troquei a PCDU. Em qual SP…": a troca já foi feita
+  if (kind && (kind === 'reset' || procedureOnPart(query, brand))) return procedureSearch(query, keys, base, kind, searchTermsOf(groups));
+  if (kind || !groups.length) return base;
   const terms = searchTermsOf(groups);
   if (!terms.length) return base;
   const volt = voltageOf(query);
@@ -229,6 +241,26 @@ export function searchManualForChat(query, searchKeys, brand) {
     if (best && !top.includes(best)) slot = best;
   }
   return slot ? uniq([...head, slot, ...base.slice(PART_SLOT)]) : base;
+}
+
+// Procedimento: até 2 trechos do procedimento na frente, depois a base. Sem peça do dicionário, só o zerar
+// contador procura (pela frase de reset); troca/limpeza/ajuste sem peça ficam na busca de antes.
+function procedureSearch(query, keys, base, kind, terms) {
+  if (!terms.length && kind !== 'reset') return base;
+  const qAll = scoringTerms(query + ' ' + terms.join(' ') + ' ' + PROC_EN[kind]);
+  const cands = [];
+  for (const k of keys) {
+    const folded = foldedChunks(k), chunks = searchData[k] || [];
+    folded.forEach((f, i) => {
+      const s = procedureScore(f, kind, terms);
+      if (s > 0) cands.push({ text: chunks[i].t, proc: s, kw: scoreChunk(qAll, chunks[i]) });
+    });
+  }
+  if (!cands.length) return base;
+  cands.sort((a, b) => b.proc - a.proc || b.kw - a.kw);
+  const front = [];
+  for (const c of cands) { if (!front.includes(c.text)) front.push(c.text); if (front.length >= PROC_FRONT) break; }
+  return [...front, ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
 }
 
 // Verifica se uma chave do índice (ex: "50.2X.YZ") é um padrão wildcard HP

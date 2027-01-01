@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       conjunto:
-        description: 'roteiro (12 perguntas) ou todos (25)'
+        description: 'roteiro (14 perguntas) ou todos (27)'
         type: choice
         options: [roteiro, todos]
         default: roteiro

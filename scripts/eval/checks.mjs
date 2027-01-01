@@ -402,6 +402,25 @@ export function checkComplement(answer, sentText, { min = COMPLEMENT_MIN } = {})
   return out;
 }
 
+// ── Procedimento: cita os passos do trecho, sem passo de fora ────────────────
+// expect.procedure = { must: [[alternativas], …], forbid: [padrões] } (regex sem acento, minúsculas). Cada grupo de
+// `must` é um passo do trecho (em português ou com o nome do manual): ao menos uma alternativa precisa aparecer.
+// `forbid` são passos que o trecho não tem (ex.: outra porta, outro número de parafusos); só contam fora das linhas
+// "(Complemento)". Caminho de menu inventado e texto de fora sem a marca já reprovam em checkMenuPaths/checkComplement.
+export function checkProcedure(answer, procedure = {}) {
+  const out = [];
+  const all = plain(answer);
+  for (const alts of procedure.must || []) {
+    if (!alts.some(a => new RegExp(a, 'i').test(all))) out.push({ check: 'procedimento', detail: `falta o passo do trecho: ${alts[0]}` });
+  }
+  const outside = lines(answer).filter(l => !COMPLEMENT_RX.test(l)).map(plain).join('\n');
+  for (const f of procedure.forbid || []) {
+    const m = outside.match(new RegExp(f, 'i'));
+    if (m) out.push({ check: 'procedimento', detail: `passo que não está no trecho: "${m[0]}"` });
+  }
+  return out;
+}
+
 // Todas as conferências de um caso.
 // Resposta que cita peça de outro modelo só com números e nomes do manual (despejo cru, I1b do PR #92)
 // não diz ao técnico qual pedir: precisa de ao menos 1 frase em português (≥ 4 palavras, com palavra só do
@@ -439,6 +458,7 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...checkMapParts(answer, sentText),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
+    ...(expect.procedure ? checkProcedure(answer, expect.procedure) : []),
   ];
   if (expectSelo && expectSelo !== 'qualquer' && selo !== expectSelo) fails.push({ check: 'selo', detail: `selo ${selo}, esperado ${expectSelo}` });
   return fails;

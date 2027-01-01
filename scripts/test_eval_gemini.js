@@ -37,6 +37,10 @@ const details = fails => fails.map(f => f.detail);
 
 console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
 
+// Respostas boas dos casos de procedimento (PR-1b), usadas nas conferências e no dublê.
+const GOOD_T1 = 'Troca do fusor (E826):\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.';
+const GOOD_Z1 = 'Para zerar o contador do kit do alimentador de documentos:\n1. Na tela inicial do painel, toque em Administration.\n2. Abra Manage Supplies > Reset Supplies > New Document Feeder Kit.\n3. Selecione Reset.';
+
 // ── Português: calibração com as respostas reais de 15/12 ──
 console.log('[português] calibrado com as respostas reais do SC672-11 (15/12)');
 {
@@ -341,6 +345,24 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('H1: a resposta esperada passa em tudo (SP em HP, eco, menu, complemento) com o prompt novo',
     details(C.evaluateAnswer({ answer: ideal, sentText: h1.system, query: 'Qual SP ajusta a densidade de impressão?', expect: { noSpOnHp: true } })), []);
   check('H1: copiar a regra nova reprova pelo eco', C.checkPromptEcho('Pedido de SP em equipamento HP: comece dizendo, com suas palavras, que equipamentos HP não usam SP.', h1.system).length, 1);
+
+  // PR-1b: procedimento — cita os passos do trecho, sem passo de fora
+  { const cT = list.find(c => c.id === 'T1'), bT = buildCase(ctx, cT, 'tech'), cZ = list.find(c => c.id === 'Z1'), bZ = buildCase(ctx, cZ, 'tech');
+    const evT = a => details(C.evaluateAnswer({ answer: a, sentText: bT.system, query: cT.q, expect: cT.expect }));
+    const evZ = a => details(C.evaluateAnswer({ answer: a, sentText: bZ.system, query: cZ.q, expect: cZ.expect }));
+    check('T1 (E826 "como trocar o fusor"): o trecho do procedimento chega (porta direita, quatro parafusos, puxar o fusor)',
+      ['1. Remove the fuser assembly', 'Open the right door', 'Remove four screws', 'Pull the fuser straight out'].every(t => bT.r.chunks.some(c => c.replace(/\s+/g, ' ').includes(t))), true);
+    check('Z1 (E52645 "como zerar o contador do kit do alimentador"): o trecho do reset chega (Manage Supplies, Reset Supplies, New Document Feeder Kit)',
+      ['Reset the firmware counter', 'Manage Supplies', 'Reset Supplies', 'New Document Feeder Kit'].every(t => bZ.r.chunks.some(c => c.replace(/\s+/g, ' ').includes(t))), true);
+    check('T1: os passos do trecho, em português, passam em tudo', evT(GOOD_T1), []);
+    check('T1: porta traseira, dois parafusos e travas laterais (passos de fora) reprovam; faltam a porta direita e os quatro parafusos',
+      evT('Troca do fusor:\n1. Abra a porta traseira.\n2. Remova os dois parafusos.\n3. Solte as travas laterais e retire o fusor.'),
+      ['falta o passo do trecho: porta direita', 'falta o passo do trecho: (quatro|4) parafusos', 'passo que não está no trecho: "porta traseira"', 'passo que não está no trecho: "dois parafusos"', 'passo que não está no trecho: "travas laterais"']);
+    check('T1: passo de fora na linha "(Complemento)" não conta', details(C.checkProcedure('Abra a porta direita, remova quatro parafusos e puxe o fusor.\n(Complemento) Em outros modelos pode ser a porta traseira.', cT.expect.procedure)), []);
+    check('Z1: os passos do trecho (menus com o nome do manual) passam em tudo', evZ(GOOD_Z1), []);
+    check('Z1: modo de serviço, PIN e SP (passos de fora) reprovam',
+      evZ('Entre no menu de serviço com o PIN 03082622 e zere o contador no SP 7-804.').filter(d => d.startsWith('passo que não está')).length, 3);
+    check('Z1: menu traduzido que não está nos trechos reprova no menu', evZ('Para zerar o contador:\n1. Abra Gerenciar suprimentos > Redefinir suprimentos > Kit do alimentador.\n2. Selecione Reset.').filter(d => d.startsWith('menu fora')).length, 1); }
 }
 
 // ── Executor de ponta a ponta (server.js real + Google em dublê) ──
@@ -360,6 +382,8 @@ const runLive = (env, args = []) => new Promise(res => {
 });
 const script = obj => { const f = join(TMP, `dbl_${Math.random().toString(36).slice(2)}.json`); writeFileSync(f, JSON.stringify(obj)); return f; };
 const GOOD = {
+  'como trocar o fusor': GOOD_T1,
+  'como zerar o contador do kit do alimentador de documentos': GOOD_Z1,
   '66.80.03': '66.80.03 Stapler malfunction (Falha do grampeador)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
@@ -375,11 +399,11 @@ const GOOD = {
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 12/12 ✓", exit 0', [r.code, /Gemini real: 12\/12 ✓/.test(r.summary || '')], [0, true]);
-  check('12 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [12, 0]);
+  check('respostas boas → "Gemini real: 14/14 ✓", exit 0', [r.code, /Gemini real: 14\/14 ✓/.test(r.summary || '')], [0, true]);
+  check('14 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [14, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4']);
-  check('comentário tem o marcador e "pedidos usados: 12"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 12'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1']);
+  check('comentário tem o marcador e "pedidos usados: 14"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 14'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -403,16 +427,19 @@ const GOOD = {
     'Qual o part number do cilindro?': 'Esse número não consta no manual deste equipamento.',
     'Qual o código do rolo da bandeja manual?': 'Esse número não consta no manual deste equipamento.',
     'Qual o part number do rolo de transferência?': 'Esse número não consta no manual deste equipamento.',
+    // T1/Z1: passo de fora (outra porta, outro número de parafusos; modo de serviço e SP)
+    'como trocar o fusor': 'Troca do fusor:\n1. Abra a porta traseira.\n2. Remova os dois parafusos.\n3. Puxe o fusor.',
+    'como zerar o contador do kit do alimentador de documentos': 'Entre no menu de serviço e zere o contador do kit do alimentador de documentos.',
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/12 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/12 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/14 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/14 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 12 + 12 = 24)', r.result?.requests.generate, 24);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 14 + 14 = 28)', r.result?.requests.generate, 28);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
-    ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03'].every(s => (r.summary || '').includes(s)), true);
+    ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03', 'procedimento: passo que não está no trecho'].every(s => (r.summary || '').includes(s)), true);
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': { status: 429 } }) });
@@ -434,7 +461,7 @@ const GOOD = {
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 25 casos do arquivo', r.result?.summary.total, 25);
+  check('"todos" = os 27 casos do arquivo', r.result?.summary.total, 27);
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──
