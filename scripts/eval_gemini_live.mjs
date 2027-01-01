@@ -7,7 +7,9 @@
  * código da branch (scripts/eval/assemble.mjs = o mesmo do app), faz POST /chat como o app
  * (contrato legado, provider "gemini", SSE) e confere a resposta com regras fixas
  * (scripts/eval/checks.mjs). Pergunta que falhou é repetida 1 vez (falha confirmada × instável).
- * 429 (cota) para a rodada na hora.
+ * 429 por minuto (provider_quota_minute / provider_rate_limit): espera e continua (até MINUTE_WAITS_MAX
+ * esperas seguidas); os pedidos saem espaçados (MIN_GAP_MS) para caber no limite por minuto. Só o 429 do
+ * DIA (provider_quota_day) para a rodada na hora (PR-2).
  *
  * Uso (CI):  GEMINI_EVAL_KEY=<secret> node scripts/eval_gemini_live.mjs --set roteiro|todos --out eval-out
  * Testes:    EVAL_GOOGLE_DOUBLE=<roteiro.json> (respostas roteirizadas; nenhuma rede sai).
@@ -42,6 +44,14 @@ const DOUBLE = process.env.EVAL_GOOGLE_DOUBLE || '';
 const GOOGLE_HOST = 'generativelanguage.googleapis.com';
 const MARKER = '<!-- eval-gemini -->';
 const QUOTA_ERRORS = new Set(['provider_quota_day', 'provider_quota_minute', 'provider_rate_limit']);
+const MINUTE_ERRORS = new Set(['provider_quota_minute', 'provider_rate_limit']);
+// Cota grátis do gemini-2.5-flash: 10 pedidos por minuto → 1 pedido a cada 6,5 s no máximo (~9/min).
+// No dublê (testes), os tempos vêm das variáveis (sem variável = sem espera); fora dele, valem os fixos.
+const msEnv = (name, def) => (DOUBLE ? Number(process.env[name] || 0) : def);
+const MIN_GAP_MS = msEnv('EVAL_MIN_GAP_MS', 6500);
+const MINUTE_WAIT_MS = msEnv('EVAL_MINUTE_WAIT_MS', 65000);
+const MINUTE_WAITS_MAX = 3;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ANSWER_EXCERPT = 300;
 
 if (!['roteiro', 'todos'].includes(SET)) { console.error(`--set inválido: ${SET} (use roteiro ou todos)`); process.exit(1); }
@@ -156,14 +166,27 @@ function ask(systemPrompt, q) {
 
 // ── Rodada ──
 const rows = [];
-let quotaHit = null;
+let quotaHit = null, minuteWaits = 0, lastAsk = 0;
+// Espaça os pedidos; no 429 por minuto, espera e pergunta de novo (não conta como tentativa).
+async function askPaced(systemPrompt, q) {
+  for (let waits = 0; ; waits++) {
+    const gap = lastAsk + MIN_GAP_MS - Date.now();
+    if (gap > 0) await sleep(gap);
+    lastAsk = Date.now();
+    const r = await ask(systemPrompt, q);
+    if (!MINUTE_ERRORS.has(r.error) || waits >= MINUTE_WAITS_MAX) return r;
+    minuteWaits++;
+    console.error(`429 por minuto (${r.error}): esperando ${Math.round(MINUTE_WAIT_MS / 1000)} s e continuando`);
+    await sleep(MINUTE_WAIT_MS);
+  }
+}
 for (const c of cases) {
   const b = buildCase(ctx, c, MODE);
   if (!b) { rows.push({ id: c.id, q: c.q, status: 'erro', fails: [{ check: 'caso', detail: `manual ${c.manual} não existe` }], attempts: [] }); continue; }
   const selo = b.r.foundInManual ? 'manual' : 'geral';
   const attempts = [];
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const r = await ask(b.systemPrompt, c.q);
+    const r = await askPaced(b.systemPrompt, c.q);
     if (QUOTA_ERRORS.has(r.error)) { quotaHit = r.error; break; }
     const fails = r.error
       ? [{ check: 'erro', detail: `o servidor respondeu erro: ${r.error}` }]
@@ -190,11 +213,13 @@ const listModels = googleReqs.filter(r => r.kind === 'list_models').length;
 // ── Resumo ──
 const okCount = rows.filter(r => r.status === 'ok').length;
 const pending = cases.length - rows.length;
-const title = quotaHit
+const title = quotaHit === 'provider_quota_day'
   ? `Gemini real: cota grátis do dia esgotada — rodada adiada (${okCount}/${cases.length} conferidas antes)`
+  : quotaHit
+  ? `Gemini real: limite por minuto não liberou depois de ${MINUTE_WAITS_MAX} esperas — rodada parada (${okCount}/${cases.length} conferidas antes)`
   : `Gemini real: ${okCount}/${cases.length} ${okCount === cases.length ? '✓' : '⚠'}`;
 const excerpt = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, ANSWER_EXCERPT);
-let md = header(title, ` · pedidos usados: ${used}${listModels ? ` (+${listModels} ListModels)` : ''}`);
+let md = header(title, ` · pedidos usados: ${used}${listModels ? ` (+${listModels} ListModels)` : ''}${minuteWaits ? ` · esperas de 1 min (429 por minuto): ${minuteWaits}` : ''}`);
 md += '\n| caso | pergunta | resultado |\n|---|---|---|\n';
 for (const r of rows) md += `| ${r.id} | ${r.q.replace(/\|/g, '/')} | ${r.status === 'ok' ? '✓' : r.status} |\n`;
 if (pending) md += `| … | ${pending} caso(s) não rodaram | ${quotaHit ? 'cota' : '—'} |\n`;
@@ -210,10 +235,11 @@ if (bad.length) {
   }
 }
 if (quotaHit) md += `\nO Google respondeu 429 (${quotaHit}). A rodada parou para não gastar mais; no mesmo período o app também fica sem Gemini.\n`;
+else if (minuteWaits) md += `\nO Google respondeu 429 por minuto ${minuteWaits} vez(es); a rodada esperou e continuou.\n`;
 md += '\nÉ aviso, não bloqueia o merge: a IA varia entre rodadas ("instável" = falhou e passou na repetição). Detalhes no artefato **eval-gemini**.\n';
 
 emit(md, {
-  ran: true, set: SET, mode: MODE, model: MODEL, commit: COMMIT || undefined, quota: quotaHit,
+  ran: true, set: SET, mode: MODE, model: MODEL, commit: COMMIT || undefined, quota: quotaHit, minuteWaits,
   requests: { generate: used, list_models: listModels, keyInHeaderAll: googleReqs.every(r => r.keyHeader), keyInUrlAny: googleReqs.some(r => r.keyInUrl) },
   summary: { total: cases.length, ok: okCount, notRun: pending },
   rows: rows.map(r => ({ ...r, attempts: r.attempts })),

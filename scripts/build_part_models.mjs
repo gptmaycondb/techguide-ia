@@ -56,6 +56,48 @@ export const EQUIPMENTS = {
   },
 };
 
+// Séries (PR-2): equipamento que é uma série de modelos e manual que dá valores por modelo. O servidor
+// (part_annotate.js) anota cada grupo de modelos dos trechos e põe 1 linha no começo do prompt.
+//  - first/next: 1º modelo do grupo (com o prefixo) e os seguintes (prefixo opcional), separados por "/" ou
+//    ","; a chave do modelo = grupos de captura juntos (ex.: "3555", "SP3710").
+//  - family = lista fechada: grupo com modelo de fora da lista para ali (o resto do grupo não entra).
+//  - own = modelos deste equipamento; names = como a anotação escreve cada um.
+// Formatos reais (contagem no índice, scripts/test_part_models.js): "MP 2555 SP/3055 SP/3555 SP", "MP 3555 SP/
+// 4055 SP", "MP 2555/ 3055/ 3555", "MP 2555SP, MP 3055SP", "IM C6000/C5500/C4500 Only", "IM C2500/2000",
+// "MP C4504/5504/6004", "MP C4504ex", "SP 330SFN/SP 3710SF/M 320FB", "E82660: 60 ppm".
+export const SERIES = {
+  ricoh_mp2555_series: {
+    label: 'MP 2555, MP 3055 e MP 3555', match: ['MP 2555/3055/3555'],
+    first: 'MP ?(\\d{4})(?: ?SP\\b)?', next: '(?:MP ?)?(\\d{4})(?: ?SP\\b)?',
+    own: ['2555', '3055', '3555'], family: ['2554', '3054', '3554', '4054', '5054', '6054', '2555', '3055', '3555', '4055', '5055', '6055'],
+    names: { 2555: 'MP 2555', 3055: 'MP 3055', 3555: 'MP 3555' },
+  },
+  ricoh_imc3000: {
+    label: 'IM C3000 e IM C3500', match: ['IM C3000/3500'],
+    first: 'IM ?C(\\d{4})(?:LT)?\\b', next: '(?:IM ?)?C?(\\d{4})(?:LT)?\\b',
+    own: ['3000', '3500'], family: ['2000', '2500', '3000', '3500', '4500', '5500', '6000'],
+    names: { 3000: 'IM C3000', 3500: 'IM C3500' },
+  },
+  ricoh_mpc3004: {
+    label: 'MP C3004 e MP C3504', match: ['MP C3004/3504'],
+    first: 'MP ?C(\\d{4})(?:ex)?\\b', next: '(?:MP ?)?C?(\\d{4})(?:ex)?\\b',
+    own: ['3004', '3504'], family: ['3003', '3503', '4503', '5503', '6003', '3004', '3504', '4504', '5504', '6004'],
+    names: { 3004: 'MP C3004', 3504: 'MP C3504' },
+  },
+  ricoh_sp3710: {
+    label: 'SP 3710DN e SP 3710SF', match: ['SP 3710DN/SF'],
+    first: '(SP|M) ?(\\d{3,4})(?:[A-Z]{1,3})?\\b', next: '(SP|M) ?(\\d{3,4})(?:[A-Z]{1,3})?\\b',
+    own: ['SP3710'], family: ['SP330', 'SP3710', 'M320'],
+    names: { SP3710: 'SP 3710' },
+  },
+  hp_e826: {
+    label: 'E82650, E82660 e E82670', match: ['E82650/E82660/E82670'],
+    first: 'E(8\\d{4})\\b', next: 'E(8\\d{4})\\b',
+    own: ['82650', '82660', '82670'], family: ['82650', '82660', '82670'],
+    names: { 82650: 'E82650', 82660: 'E82660', 82670: 'E82670' },
+  },
+};
+
 const TOKEN = '[A-Z]{1,3}\\d{3,5}[A-Za-z]{0,3}';
 const GROUP = new RegExp(`\\(\\s*(${TOKEN}(?:\\s*[/,]+\\s*${TOKEN})*)(?:\\s+only)?\\s*\\)`, 'g');
 const GROUP1 = new RegExp(GROUP.source);
@@ -156,6 +198,7 @@ if (isMain) {
     fonte: 'assets/search_index.json sha256:' + createHash('sha256').update(raw).digest('hex').slice(0, 16),
     pnPattern: PN_PATTERN,
     equipamentos,
+    series: SERIES,
   };
   const text = JSON.stringify(doc, null, 1) + '\n';
   const js = `// Gerado por scripts/build_part_models.mjs (não editar à mão): o mesmo pnPattern de backend/part_models.json.\nexport const PN_PATTERN = ${JSON.stringify(PN_PATTERN)};\n`;

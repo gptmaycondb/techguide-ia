@@ -85,8 +85,11 @@ function check(name, got, expected) {
   check('número sem modelo no mapa fica como está', an.includes('5851-9999\n'), true);
   check('fora do bloco TRECHOS (antes e depois) nada muda', [an.startsWith(`${head} RM2-5679-000CN\n`), an.endsWith('acima. RM2-5692-000CN')], [true, true]);
   check('anotar de novo não repete (idempotente)', A.annotateParts(an), an);
-  check('equipamento que o mapa não conhece (Ricoh) → texto igual', A.annotateParts(sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555/3055/3555')), sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555/3055/3555'));
-  check('E826 (série, sem tabela por modelo) → texto igual', A.annotateParts(sys.replace('MFP E52645', 'MFP E82650/E82660/E82670')), sys.replace('MFP E52645', 'MFP E82650/E82660/E82670'));
+  // Série (PR-2): equipamento de série ganha só a linha do começo; as peças não são anotadas (fora do mapa)
+  { const ric = sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555/3055/3555'), e826 = sys.replace('MFP E52645', 'MFP E82650/E82660/E82670');
+    const headOf = l => `${A.SERIES_HEAD}${l}. Quando o manual der valores por modelo, responda para cada modelo.\n\n`;
+    check('equipamento que o mapa de peças não conhece (Ricoh MP 2555) → peças sem anotação; só a linha da série no começo', A.annotateParts(ric), headOf('MP 2555, MP 3055 e MP 3555') + ric);
+    check('E826 (série, sem tabela por modelo) → peças sem anotação; só a linha da série no começo', A.annotateParts(e826), headOf('E82650, E82660 e E82670') + e826); }
   check('sem o arquivo (mapa ausente) → texto igual, sem erro', [A.loadPartModels(path.join(os.tmpdir(), 'nao_existe.json')), A.annotateParts(sys, null, null)], [null, sys]);
   check('manualId, quando vier, manda mais que o prompt', A.annotateParts(sys.replace('MFP E52645', 'MFP E62655'), 'mfpe52645').includes('[peça do E52645]'), true);
   // P1: manualId vem do cliente
@@ -129,6 +132,91 @@ function check(name, got, expected) {
           r.startsWith(man.prompts[mode]), r.endsWith(p.slice(e0))], [true, true, true, true, true, true]);
     } }
 
+  console.log('\n[série] anotação dos grupos de modelos nos trechos (PR-2)');
+  { const M = MAP;
+    check('part_models.json traz as 5 séries cadastradas (o gerador grava SERIES)', [Object.keys(M.series).sort(), same(M.series, JSON.parse(JSON.stringify(G.SERIES)))],
+      [['hp_e826', 'ricoh_imc3000', 'ricoh_mp2555_series', 'ricoh_mpc3004', 'ricoh_sp3710'], true]);
+    const D = await import(pathToFileURL(path.join(ROOT, 'src/data.js')).href);
+    const series = (D.ALL_MANUALS || []).filter(m => /serie|\/\d{3,4}|\/SF/.test(m.prompts.tech.slice(0, 120)) && !/E52645|E62655/.test(m.prompts.tech.slice(0, 120))).map(m => m.id).sort();
+    check('toda série do data.js (prompt "serie …" ou "X/Y") está cadastrada', series.filter(id => !M.series[id]), []);
+    for (const m of D.ALL_MANUALS) {
+      const se = A.seriesEquipment(m.prompts.tech, null);
+      check(`${m.id}: o prompt do app acha ${M.series[m.id] ? 'a própria série' : 'nenhuma série'}`, se ? se.label : null, M.series[m.id] ? M.series[m.id].label : null);
+    }
+    const wrap = (h, body) => `${h}\n\nTRECHOS DO MANUAL:\n\n[1] ${body}\n\nResponda baseando-se nos trechos acima.`;
+    const hMP = 'Voce e um tecnico especialista na serie Ricoh MP 2555/3055/3555, multifuncional.';
+    const S1L = '• MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3) • MP 3555 SP/4055 SP: SP3-030-121 Initial µ count (Line speed 2) • MP 5055 SP/6055 SP: SP3-030-061 Initial µ count (Line speed 1)';
+    const app = A.annotateParts(wrap(hMP, S1L)), srv = A.annotateParts(wrap(hMP, S1L), null, undefined, { removeOther: true });
+    check('S1 (app): 2555/3055 sem anotação (só modelos da série); 3555/4055 → [vale para o MP 3555]; 5055/6055 → [não é deste equipamento]; valor fica',
+      app.includes('• MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3) • MP 3555 SP/4055 SP [vale para o MP 3555]: SP3-030-121 Initial µ count (Line speed 2) • MP 5055 SP/6055 SP [não é deste equipamento]: SP3-030-061 Initial'), true);
+    check('S1 (servidor, removeOther): o SP do MP 5055/6055 sai e fica "[valor de outro modelo]"; 062 e 121 ficam',
+      [srv.includes('• MP 5055 SP/6055 SP [não é deste equipamento]: [valor de outro modelo] Initial µ count (Line speed 1)'), srv.includes('SP3-030-061'), srv.includes('SP3-030-062'), srv.includes('SP3-030-121')], [true, false, true, true]);
+    check('S1: linha da série no começo do prompt', srv.startsWith('Equipamento: série MP 2555, MP 3055 e MP 3555. Quando o manual der valores por modelo, responda para cada modelo.\n\nVoce e um tecnico'), true);
+    check('idempotente (app e servidor)', [A.annotateParts(app), A.annotateParts(srv, null, undefined, { removeOther: true })], [app, srv]);
+    const one = (h, body, id = null) => { const r = A.annotateParts(wrap(h, body), id, undefined, { removeOther: true }); return r.slice(r.indexOf('[1] ') + 4, r.indexOf('\n\nResponda')); };
+    const hIM = 'Voce e um tecnico especialista em Ricoh IM C3000/3500.', hMC = 'Voce e um tecnico especialista em Ricoh MP C3004/3504.';
+    const hSP = 'Voce e um tecnico especialista na serie Ricoh SP 3710DN/SF, desktop.', hE = 'Voce e um tecnico especialista na serie HP LaserJet Managed MFP E82650/E82660/E82670, A3.';
+    const FMT = [
+      [hMP, 'MP 2555/ 3055/ 3555/ 4055/ 5055 (ARDF): 71.5 kg', 'MP 2555/ 3055/ 3555/ 4055/ 5055 (ARDF): 71.5 kg'],
+      [hMP, 'MP 2555SP, MP 3055SP, MP 3555SP', 'MP 2555SP, MP 3055SP, MP 3555SP'],
+      [hMP, 'MP 3555/4055/5055/6055: 5 copies', 'MP 3555/4055/5055/6055 [vale para o MP 3555]: 5 copies'],
+      [hMP, 'MP 2555/3055/3555/4055: x', 'MP 2555/3055/3555/4055: x'],
+      [hMP, 'FUSING MOTOR (MP 4055 SP/5055 SP/6055 SP ONLY) 4-93', 'FUSING MOTOR (MP 4055 SP/5055 SP/6055 SP ONLY [não é deste equipamento]) 4-93'],
+      [hMP, 'MP4055/MP5055 (mainly Europe)', 'MP4055/MP5055 [não é deste equipamento] (mainly Europe)'],
+      [hMP, 'MP 4055/5055/6055, 2000 sheets', 'MP 4055/5055/6055 [não é deste equipamento], 2000 sheets'],
+      [hMP, 'MP 6055: 2.9 seconds', 'MP 6055 [não é deste equipamento]: 2.9 seconds'],
+      [hMP, 'the MP 6055 is faster', 'the MP 6055 is faster'],
+      [hIM, 'Main Exhaust Fan (FAN8) (IM C6000/C5500/C4500 Only)', 'Main Exhaust Fan (FAN8) (IM C6000/C5500/C4500 Only [não é deste equipamento])'],
+      [hIM, 'FAN5: IM C2500/2000). 3.', 'FAN5: IM C2500/2000 [não é deste equipamento]). 3.'],
+      [hIM, 'IM C3500/C4500: x', 'IM C3500/C4500 [vale para o IM C3500]: x'],
+      [hIM, 'IM C3000/C3500/C4500: x', 'IM C3000/C3500/C4500: x'],
+      [hIM, 'IM C2000LT/C2500LT (LT)', 'IM C2000LT/C2500LT [não é deste equipamento] (LT)'],
+      [hMC, 'SENSOR (MP C4504/5504/6004 AND MP C501SP)', 'SENSOR (MP C4504/5504/6004 [não é deste equipamento] AND MP C501SP)'],
+      [hMC, 'Seals: MP C4504ex/C5504ex/C6004ex and', 'Seals: MP C4504ex/C5504ex/C6004ex [não é deste equipamento] and'],
+      [hMC, 'MP C3004/C3504/C4504: x', 'MP C3004/C3504/C4504: x'],
+      [hMC, 'D238/D239/D240/D241 SM', 'D238/D239/D240/D241 SM'],
+      [hSP, '514 W (SP 330SN/M 320) (Nominal 520 W (SP 330SFN/SP 3710SF/M 320FB/M 320F)', '514 W (SP 330SN/M 320 [não é deste equipamento]) (Nominal 520 W (SP 330SFN/SP 3710SF/M 320FB/M 320F)'],
+      [hSP, 'P 311: 0x03 M 320: 0x04', 'P 311: 0x03 M 320 [não é deste equipamento]: 0x04'],
+      [hE, 'E82650: 50 ppm E82660: 60 ppm E82670: 70 ppm', 'E82650: 50 ppm E82660: 60 ppm E82670: 70 ppm'],
+    ];
+    for (const [h, i, o] of FMT) check(`formato real: "${i.slice(0, 48)}" → "${o.slice(i.length > 40 ? 0 : 0, 70)}"`, one(h, i), o);
+    check('valor removido só logo depois de "<grupo só de fora>:" (número de peça também; texto comum fica)',
+      [one(hMP, 'MP 5055/6055: D0BQ-1234 x'), one(hMP, 'MP 5055/6055: RM2-5679-000CN x'), one(hMP, 'MP 5055/6055: 2.9 seconds')],
+      ['MP 5055/6055: D0BQ-1234 x'.replace('MP 5055/6055:', 'MP 5055/6055 [não é deste equipamento]:'), 'MP 5055/6055 [não é deste equipamento]: [valor de outro modelo] x', 'MP 5055/6055 [não é deste equipamento]: 2.9 seconds']);
+    check('grupo com a série inteira + de fora ("vale para" a série toda) → sem anotação', one(hMP, 'MP 2555/3055/3555/4055/5055/6055 series'), 'MP 2555/3055/3555/4055/5055/6055 series');
+    check('HP E52645 (não é série) → sem linha de série e sem anotação de série', A.annotateParts(wrap('Voce e um tecnico especialista na HP LaserJet Managed MFP E52645.', 'MP 5055/6055: x')).startsWith(A.SERIES_HEAD), false);
+    check('manualId da série manda mais que o prompt', one('Voce e um tecnico.', 'MP 5055/6055: x', 'ricoh_mp2555_series'), 'MP 5055/6055 [não é deste equipamento]: x');
+    for (const bad of ['__proto__', 'constructor', 'toString', 123, {}, 'x'.repeat(100000)]) {
+      let r; try { r = A.annotateParts(wrap(hMP, 'MP 5055/6055: x'), bad); } catch (e) { r = 'ERRO: ' + e.message; }
+      check(`série: manualId inválido (${JSON.stringify(bad).slice(0, 14)}) → cai no prompt, sem erro`, r, A.annotateParts(wrap(hMP, 'MP 5055/6055: x')));
+    }
+    check('sem o arquivo (series ausente) → texto igual', A.annotateParts(wrap(hMP, S1L), null, null), wrap(hMP, S1L));
+    check('fora do bloco dos trechos nada é anotado (só a linha do começo)', A.annotateParts(hMP + ' MP 5055/6055: SP3-030-061', null, undefined, { removeOther: true }),
+      `${A.SERIES_HEAD}MP 2555, MP 3055 e MP 3555. Quando o manual der valores por modelo, responda para cada modelo.\n\n${hMP} MP 5055/6055: SP3-030-061`);
+    const AS = await import(pathToFileURL(path.join(ROOT, 'scripts/eval/assemble.mjs')).href);
+    const ctx = await AS.loadEvalContext({ root: ROOT });
+    const s1 = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/hallucination_cases.json'), 'utf8')).cases.find(c => c.id === 'S1');
+    const p = AS.buildCase(ctx, s1, 'tech').systemPrompt, r = A.annotateParts(p, null, undefined, { removeOther: true });
+    check(`S1 montado pelo avaliador: 3555 "vale para", 5055/6055 sem o SP, 062 e 121 ficam (${p.length} → ${r.length} caracteres)`,
+      [r.includes('MP 3555 SP/4055 SP [vale para o MP 3555]: SP3-030-121'), r.includes('SP3-030-061'), r.includes('MP 2555 SP/3055 SP: SP3-030-062')], [true, false, true]);
+    // Mutantes (o teste pega se a regra cair)
+    const mut = (label, from, to, probe, expect) => {
+      const src = fs.readFileSync(path.join(BACKEND, 'part_annotate.js'), 'utf8');
+      if (!src.includes(from)) { check(`mutante ${label}: trecho existe`, false, true); return; }
+      const f = path.join(os.tmpdir(), `pa_mut_${label}.js`); fs.writeFileSync(f, src.replace(from, to).replace("path.join(__dirname, 'part_models.json')", JSON.stringify(path.join(BACKEND, 'part_models.json'))));
+      delete require.cache[f]; const Mx = require(f);
+      check(`mutante ${label} pego`, probe(Mx) !== expect, true);
+    };
+    const probeS1 = Mx => Mx.annotateParts(wrap(hMP, S1L), null, undefined, { removeOther: true });
+    mut('S-M1 (sem a lista fechada)', 'if (!fam.has(k)) continue;', '', Mx => Mx.annotateParts(wrap(hMP, 'MP 1234: x')), A.annotateParts(wrap(hMP, 'MP 1234: x')));
+    check('modelo fora da lista fechada (MP 1234) não é anotado', one(hMP, 'MP 1234: x'), 'MP 1234: x');
+    mut('S-M2 (série inteira também anotada)', 'if (se.own.every(k => mine.includes(k))) continue;', '', Mx => Mx.annotateParts(wrap(hMP, 'MP 2555/3055/3555/4055: x')), A.annotateParts(wrap(hMP, 'MP 2555/3055/3555/4055: x')));
+    mut('S-M3 (sem remover o valor)', 'const v = removeOther && valueRx', 'const v = false && valueRx', probeS1, srv);
+    mut('S-M4 (sem idempotência)', 'if (SERIES_TAG.test(block.slice(g.end))) continue;', '', Mx => Mx.annotateParts(srv, null, undefined, { removeOther: true }), srv);
+    mut('S-M5 (modelo único sem ":" vira grupo)', "if (keys.length < 2 && !/^\\s*:/.test(text.slice(end))) continue;", '', Mx => Mx.annotateParts(wrap(hMP, 'the MP 6055 is faster')), A.annotateParts(wrap(hMP, 'the MP 6055 is faster')));
+    mut('S-M6 (sem a linha do começo)', 'return `${SERIES_HEAD}${se.label}', 'return out; `${SERIES_HEAD}${se.label}', probeS1, srv);
+  }
+
   console.log('\n[avaliador] conferência pelo mapa (sem precisar da tabela nos trechos)');
   check('só RM2-5679/RM2-5692 no E52645, sem aviso → reprova (2)', C.checkMapParts('Fusor 110V: RM2-5679-000CN\nFusor 220V: RM2-5692-000CN', sys).length, 2);
   check('só RM2-2585/RM2-2586 → passa', C.checkMapParts('Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN', sys), []);
@@ -157,7 +245,7 @@ function check(name, got, expected) {
 
   console.log('\n[sync] (b) server.js numa pasta só com os arquivos do sync (como no Render): anota');
   const freePort = () => new Promise(r => { const s = net.createServer(); s.listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
-  async function runIn(files) {
+  async function runIn(files, system = sys) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-'));
     for (const f of files) fs.copyFileSync(path.join(BACKEND, f), path.join(dir, f));
     fs.symlinkSync(path.join(BACKEND, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
@@ -170,7 +258,7 @@ function check(name, got, expected) {
     let out = ''; srv.stdout.on('data', d => { out += d; }); srv.stderr.on('data', d => { out += d; });
     for (let i = 0; i < 200 && !out.includes(`Server listening on port ${PORT}`); i++) await new Promise(r => setTimeout(r, 50));
     const up = out.includes(`Server listening on port ${PORT}`);
-    const body = JSON.stringify({ requestId: 'e2e_request_00000001', system: sys, messages: [{ role: 'user', content: 'Qual fusor eu peço?' }], max_tokens: 512, provider: 'claude' });
+    const body = JSON.stringify({ requestId: 'e2e_request_00000001', system, messages: [{ role: 'user', content: 'Qual fusor eu peço?' }], max_tokens: 512, provider: 'claude' });
     if (up) await new Promise(done => {
       const req = http.request({ host: '127.0.0.1', port: PORT, path: '/chat', method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok', Accept: 'text/event-stream' } }, res => { res.on('data', () => {}); res.on('end', done); });
       req.on('error', done); req.end(body);
@@ -188,6 +276,12 @@ function check(name, got, expected) {
   check('nenhuma tentativa de sair para a rede', full.escapes, 0);
   const noMap = await runIn(copied.filter(f => f !== 'part_models.json'));
   check('sem o part_models.json: sobe, responde e manda o texto sem anotação', [noMap.up, noMap.sent, noMap.text.includes('[peça do E52645]') || noMap.text.includes('não é do E52645]')], [true, 1, false]);
+  { const sysS1 = 'Voce e um tecnico especialista na serie Ricoh MP 2555/3055/3555, multifuncional.\n\nTRECHOS DO MANUAL:\n\n[1] • MP 3555 SP/4055 SP: SP3-030-121 Initial µ count (Line speed 2) • MP 5055 SP/6055 SP: SP3-030-061 Initial µ count (Line speed 1)\n\nResponda baseando-se nos trechos acima.';
+    const s1 = await runIn(copied, sysS1);
+    check('série no servidor real (pasta do Render): linha da série, [vale para o MP 3555], SP do MP 5055/6055 removido',
+      [s1.up, s1.sent, s1.text.includes('Equipamento: série MP 2555, MP 3055 e MP 3555.'), s1.text.includes('[vale para o MP 3555]'), s1.text.includes('[valor de outro modelo]'), s1.text.includes('SP3-030-061'), s1.escapes], [true, 1, true, true, true, false, 0]);
+    const s1n = await runIn(copied.filter(f => f !== 'part_models.json'), sysS1);
+    check('série sem o part_models.json: sobe e manda o texto sem linha de série nem anotação', [s1n.up, s1n.sent, s1n.text.includes('Equipamento: série'), s1n.text.includes('SP3-030-061')], [true, 1, false, true]); }
 
   console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
   process.exit(fail ? 1 : 0);

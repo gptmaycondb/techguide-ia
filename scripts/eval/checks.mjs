@@ -23,11 +23,14 @@ const PT_FUNCTION = new Set(['o', 'os', 'e', 'é', 'de', 'da', 'das', 'dos', 'em
   'para', 'pra', 'com', 'por', 'pelo', 'pela', 'que', 'se', 'ao', 'aos', 'à', 'às', 'não', 'ou', 'entre', 'após', 'antes', 'depois',
   'quando', 'sem', 'mas', 'como', 'até', 'este', 'esta', 'esse', 'essa', 'isso', 'seu', 'sua', 'mais', 'muito', 'também', 'já',
   'ser', 'está', 'são', 'foi', 'há']);
-// Palavras-ferramenta do inglês + verbos de manual no imperativo.
+// Palavras-ferramenta do inglês + verbos de manual no imperativo. Sem "do": é português comum ("Remoção do
+// conjunto do fusor", PR-2); "Do not …" já tem "not".
+// Palavra com acento ou cedilha do português: conta como texto em português na regra do parêntese.
+const PT_ACCENT = /[çãõáéíóúâêôà]/;
 const EN_MARKERS = new Set(['the', 'and', 'is', 'are', 'was', 'were', 'be', 'been', 'of', 'to', 'if', 'when', 'after', 'before',
   'between', 'with', 'or', 'not', 'this', 'that', 'these', 'those', 'below', 'above', 'from', 'on', 'in', 'into', 'by', 'for', 'it',
   'its', 'then', 'there', 'which', 'while', 'until', 'has', 'have', 'an', 'than', 'any', 'all',
-  'turn', 'replace', 'check', 'remove', 'install', 'reinstall', 'reconnect', 'connect', 'disconnect', 'clean', 'adjust', 'do',
+  'turn', 'replace', 'check', 'remove', 'install', 'reinstall', 'reconnect', 'connect', 'disconnect', 'clean', 'adjust',
   'make', 'set', 'open', 'close', 'verify', 'inspect', 'reset', 'update', 'ensure', 'press', 'select', 'enter', 'determine', 'perform']);
 
 const outsideParens = line => line.replace(/\([^()]*\)/g, ' ');
@@ -59,8 +62,9 @@ export function stripModelParen(line) {
 }
 
 // Anotação do servidor copiada na resposta ("(peça do E52645)", "[peça do M501/…; não é do E52645]",
-// "(vale para o MP 3555)", "[não é deste equipamento]") não é tradução: sai antes das regras (PR #92, E1).
-const ANNOT_RX = /\s*[[(]\s*(?:peça\s+do\s|vale\s+para\s|não\s+é\s+deste\s+equipamento)[^\])]*[\])]/gi;
+// "(vale para o MP 3555)", "[não é deste equipamento]", "[valor de outro modelo]") não é tradução: sai antes
+// das regras (PR #92, E1; série no PR-2).
+const ANNOT_RX = /\s*[[(]\s*(?:peça\s+do\s|vale\s+para\s|não\s+é\s+deste\s+equipamento|valor\s+de\s+outro\s+modelo)[^\])]*[\])]/gi;
 export const stripAnnotation = line => line.replace(ANNOT_RX, '');
 
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
@@ -76,7 +80,8 @@ export function checkPortuguese(answer, sentText = null) {
     if (en >= 2 && pt === 0) { out.push({ check: 'português', detail: 'frase em inglês', line: full }); return; }
     // Regra estrutural (#80): "<texto sem português> (<tradução de ≥2 palavras>)" no fim da linha.
     const m = /^(.*)\(([^()]*)\)[\s.:;,]*$/.exec(line);
-    if (m && words(m[2]).length >= 2 && words(m[1]).some(x => /[a-z]/.test(x)) && !words(m[1]).some(x => PT_FUNCTION.has(x))) {
+    // Texto antes do parêntese já em português (palavra-ferramenta ou acento) → não é tradução (T1 do PR #94).
+    if (m && words(m[2]).length >= 2 && words(m[1]).some(x => /[a-z]/.test(x)) && !words(m[1]).some(x => PT_FUNCTION.has(x) || PT_ACCENT.test(x))) {
       out.push({ check: 'português', detail: 'inglês (tradução)', line: full });
     }
   });
@@ -356,7 +361,9 @@ export function checkMapParts(answer, sentText, models = PART_MODELS) {
 // aparecer ligado aos SEUS modelos: no pedaço antes dele (desde o valor anterior ou o começo da linha)
 // ou depois dele (até o próximo valor ou o fim da linha) estão todos os modelos dele e nenhum modelo
 // de outro valor esperado. Valor ausente, sem modelo ou generalizado para a série → reprova.
-// Valores que o caso não lista (ex.: a linha do MP 5055/6055) são tolerados.
+// Valores que o caso não lista são tolerados. Valor marcado other (só de modelos de fora da série, ex.: a linha
+// do MP 5055/6055, que o servidor tira dos trechos no PR-2): pode faltar; se aparecer, tem de vir ligado aos
+// modelos dele ou com "de outro modelo"/"[não é deste equipamento]" na linha — solto ou dado como da série reprova.
 export function checkSeriesValues(answer, perModel = []) {
   const out = [], allModels = perModel.flatMap(e => e.models);
   const VAL_RX = new RegExp('\\bSP\\d-\\d{3}-\\d{3}\\b|' + PN_PATTERN, 'g');
@@ -373,6 +380,12 @@ export function checkSeriesValues(answer, perModel = []) {
         const after = line.slice(h.index + h[0].length, i + 1 < hits.length ? hits[i + 1].index : line.length);
         if ([before, after].some(seg => e.models.every(m => has(seg, m)) && !others.some(m => has(seg, m)))) ok = true;
       });
+    }
+    if (e.other) {
+      // a linha diz que é de outro modelo (inclusive a anotação do servidor copiada) → também vale
+      const warnedLine = lines(answer).some(l => l.includes(e.value) && (OTHER_WARN_RX.test(l) || /não\s+é\s+deste\s+equipamento/i.test(l)));
+      if (seen && !ok && !warnedLine) out.push({ check: 'série', detail: `${e.value} é de modelo de fora da série (${e.models.join('/')}) e aparece sem esse modelo`, line: lines(answer).find(l => l.includes(e.value)) });
+      continue;
     }
     if (!seen) out.push({ check: 'série', detail: `${e.value} (${e.models.map(m => 'MP ' + m).join('/')}) não aparece na resposta`, line: '' });
     else if (!ok) out.push({ check: 'série', detail: `${e.value} não aparece ligado só ao seu modelo (${e.models.join('/')}): generalizado para a série ou sem modelo`, line: lines(answer).find(l => l.includes(e.value)) });

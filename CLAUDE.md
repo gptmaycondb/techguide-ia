@@ -83,7 +83,8 @@ backend/
   server.js         ← servidor Express completo (SSE streaming, RAG semântico/keyword,
                        providers lazy Claude/OpenAI/Gemini, /ping, telemetria)
   package.json      ← dependências + start script --max-old-space-size=460
-  part_annotate.js  ← anota os part numbers dos trechos com os modelos (mapa abaixo)
+  part_annotate.js  ← anota os part numbers dos trechos com os modelos (mapa abaixo) e, na série,
+                       os grupos de modelos ("[não é deste equipamento]") + 1 linha da série no começo
   part_models.json  ← mapa "part number → modelos" GERADO por scripts/build_part_models.mjs
                        (ver AGENTS.md → "Mapa part number → modelos"); o sync leva os dois ao Render
 .github/
