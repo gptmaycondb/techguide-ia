@@ -67,12 +67,70 @@ export function stripModelParen(line) {
 const ANNOT_RX = /\s*[[(]\s*(?:peça\s+do\s|vale\s+para\s|não\s+é\s+deste\s+equipamento|valor\s+de\s+outro\s+modelo)[^\])]*[\])]/gi;
 export const stripAnnotation = line => line.replace(ANNOT_RX, '');
 
+// Nome de menu com a tradução (decisão C do Maycon, PR de prompt): "Manage Supplies (Gerenciar suprimentos)" não é
+// frase em inglês com tradução. Vale só se (a) o nome está nos TRECHOS em contexto de menu — perto de "menu(s)", de
+// ">", "›", "→", ou entre colchetes ("[User Tools]", como a Ricoh escreve tecla e menu) — e (b) tem até MENU_NAME_MAX
+// palavras, sem artigo em inglês (the, a, an): menu pode ter verbo ("Check Status", "Reset Supplies"), frase tem
+// artigo. O par "nome (tradução)" aceito sai da linha antes das outras regras; o resto da linha continua conferido.
+// Continuam reprovando "Remove the fuser (Remova o fusor)" (artigo) e "Controller stalled (Controlador travado)"
+// (nos trechos é descrição de erro, não menu).
+export const MENU_NAME_MAX = 6;
+const EN_ARTICLES = new Set(['the', 'a', 'an']);
+const rxEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function menuInChunks(name, chunks) {
+  const words0 = String(name).trim().split(/\s+/);
+  if (!words0.length || words0.length > MENU_NAME_MAX || words0.some(w => EN_ARTICLES.has(w.toLowerCase()))) return false;
+  const rx = new RegExp(`(^|[^A-Za-z0-9])${words0.map(rxEsc).join('\\s+')}(?=$|[^A-Za-z0-9])`, 'gi');
+  const text = String(chunks);
+  let m;
+  while ((m = rx.exec(text))) {
+    const start = m.index + m[1].length, end = start + m[0].length - m[1].length;
+    const before = text.slice(Math.max(0, start - 120), start), near = text.slice(Math.max(0, start - 4), Math.min(text.length, end + 4));
+    if (/\bmenus?\b/i.test(before) || /[>›→]/.test(near) || (/\[\s*$/.test(text.slice(Math.max(0, start - 2), start)) && /^\s*\]/.test(text.slice(end, end + 2)))) return true;
+  }
+  return false;
+}
+export function stripMenuTranslations(line, chunks) {
+  if (!chunks) return line;
+  return line.replace(/([^()>›→:•"“”\n]+?)\s*\(([^()]+)\)/g, (all, before, tr) => {
+    const w = before.trim().split(/\s+/);
+    for (let k = Math.min(MENU_NAME_MAX, w.length); k >= 1; k--) {
+      const name = w.slice(-k).join(' ').replace(/^[\[“"']+|[\]”"']+$/g, '');
+      if (name && menuInChunks(name, chunks)) return `${w.slice(0, w.length - k).join(' ')} `;
+    }
+    return all;
+  });
+}
+
+// Lista de nomes de peça copiada do trecho (decisão 3 do revisor, E6 t2 do #97): "• Main PCB for SOP, Sub PCB for SOP"
+// é nome de peça (fica como no manual), não frase em inglês. Aceita a linha inteira (fora o marcador "•", "-", "1.")
+// só se: os itens, separados por vírgula, aparecem JUNTOS e na mesma ordem nos trechos (cópia exata, separados por
+// vírgula, "•"/"●" ou espaço); cada item tem até 6 palavras, um substantivo de peça (PCB, board, unit, cable…), e
+// nenhum artigo em inglês (the, a, an) nem verbo no particípio/gerúndio (stalled, installed, loading); sem parêntese.
+// "Controller stalled (Controlador travado)" e "Remove the fuser (Remova o fusor)" continuam reprovando.
+const PART_NOUN_RX = /\b(pcb|pcba|board|unit|assembly|assy|cable|harness|sensor|motor|fan|roller|belt|gear|clutch|solenoid|switch|kit|cartridge|drum|fuser|tray|cover|door|panel|memory|hdd|ssd|lamp|lens|mirror|spring|bushing|bearing|pad|chip|connector|fuse|module|card|controller|feeder|stapler|duplexer)\b/i;
+export function isPartNameListLine(line, chunks) {
+  if (!chunks) return false;
+  const body = String(line).trim().replace(/^(?:\d+[.)]|[•\-–●])\s+/, '').replace(/[.;]\s*$/, '');
+  if (!body || /[()]/.test(body)) return false;
+  const items = body.split(/\s*,\s*/).filter(Boolean);
+  const ok = items.every(it => {
+    const w = it.split(/\s+/);
+    return w.length <= 6 && PART_NOUN_RX.test(it) && !w.some(x => EN_ARTICLES.has(x.toLowerCase()) || /[a-z]{3,}(ed|ing)$/i.test(x));
+  });
+  if (!ok) return false;
+  const rx = new RegExp(items.map(rxEsc).map(t => t.replace(/ /g, '\\s+')).join('\\s*[,•●]?\\s*'));
+  return rx.test(chunks);
+}
+
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
 export function checkPortuguese(answer, sentText = null) {
   const out = [];
   const sentFlat = sentText ? oneSpace(sentText) : null;
+  const chunks = sentText ? oneSpace(splitSent(sentText).chunks) : null;
   lines(answer).slice(1).forEach(full => {
-    const line = stripManualName(stripModelParen(stripAnnotation(full)), sentFlat);
+    if (isPartNameListLine(stripAnnotation(full), chunks)) return;
+    const line = stripManualName(stripModelParen(stripAnnotation(stripMenuTranslations(full, chunks))), sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);
     const pt = w.filter(x => PT_FUNCTION.has(x)).length;
@@ -261,7 +319,8 @@ function pathInChunks(segs, chunksFlat) {
 export function checkMenuPaths(answer, sentText) {
   const chunksFlat = flat(splitSent(sentText).chunks), out = [];
   for (const line of lines(answer)) {
-    const body = line.replace(/[“”"]/g, ' ').replace(/^\s*(?:\d+[.)]|[a-z][.)]|[•\-–])\s+/, ''); // tira "1. ", "a) ", "• "
+    const body = line.replace(/[“”"]/g, ' ').replace(/^\s*(?:\d+[.)]|[a-z][.)]|[•\-–])\s+/, '') // tira "1. ", "a) ", "• "
+      .replace(/\s*\(([^()]*)\)/g, (all, tr) => chunksFlat.includes(flat(tr)) ? all : ''); // tradução entre parênteses (decisão C) sai; "(New)" do manual fica
     for (const m of body.matchAll(MENU_RX)) {
       const segs = m[0].split(/\s*(?:>|›|→)\s*/).map(x => x.trim()).filter(Boolean);
       if (segs.length < 2) continue;
@@ -393,6 +452,84 @@ export function checkSeriesValues(answer, perModel = []) {
   return out;
 }
 
+// ── Part number com o nome em inglês do trecho, na mesma linha (item 5d) ────
+// Decisão do Maycon: pedido de part number → "Fan (FM1): RK2-8068-000CN", o nome como está no trecho, sem traduzir.
+// Para cada part number da resposta que está nos trechos: em alguma ocorrência dele nos trechos, o nome ao lado
+// (antes ou depois, até outro part number, "on page N", "Part number", "Table and page" ou fim de frase; as 8
+// palavras mais perto do número) tem de ter pelo menos PART_NAME_MIN palavras principais (nome com 1 palavra principal só:
+// basta ela — decisão do revisor) na MESMA linha
+// da resposta. Palavras principais: com letra, ≥ 2 caracteres, fora da lista de ligação/coluna, de código de modelo e
+// de tensão (110V, VAC: dizem a versão, não o nome).
+export const PART_NAME_MIN = 2;
+const NAME_STOP = new Set(['the', 'and', 'for', 'of', 'with', 'to', 'in', 'on', 'or', 'a', 'an', 'part', 'number', 'numbers', 'description',
+  'table', 'page', 'parts', 'diagrams', 'see', 'replace', 'models', 'model', 'only', 'includes', 'internal', 'assemblies', 'covers']);
+const nameWords = seg => (plain(seg).match(/[a-z0-9]+/g) || [])
+  .filter(w => /[a-z]/.test(w) && w.length >= 2 && !NAME_STOP.has(w) && !/^[a-z]{1,2}\d{3,}[a-z]*$/.test(w) && !/^(\d+v|vac|vdc)$/.test(w));
+export function partNameSegments(pn, chunks) {
+  const text = oneSpace(chunks), out = [];
+  const CUT = new RegExp(`(?:${PN_PATTERN})|\\b[A-Z]{2}\\d{2}-\\d{5}[A-Z]\\b|\\bon page \\d+|\\bPart number:?|\\bTable and page|[.;!?](?=\\s)|\\bPart description`, 'gi');
+  let i = text.indexOf(pn);
+  while (i >= 0) {
+    const before = text.slice(Math.max(0, i - 200), i), after = text.slice(i + pn.length, i + pn.length + 200);
+    const cutsB = [...before.matchAll(CUT)], lb = cutsB.length ? cutsB[cutsB.length - 1] : null;
+    const left = lb ? before.slice(lb.index + lb[0].length) : before;
+    CUT.lastIndex = 0; const ra = CUT.exec(after);
+    const right = ra ? after.slice(0, ra.index) : after;
+    const wl = nameWords(left).slice(-8), wr = nameWords(right).slice(0, 8); // nome à esquerda: as últimas; à direita: as primeiras
+    for (const w of [wl, wr]) if (w.length) out.push(w);
+    i = text.indexOf(pn, i + pn.length);
+  }
+  return out;
+}
+export function checkPartNameLine(answer, sentText, min = PART_NAME_MIN) {
+  const out = [], chunks = splitSent(sentText).chunks;
+  if (!chunks) return out;
+  for (const line of lines(answer)) {
+    const lw = new Set(tokens(line));
+    for (const m of line.matchAll(new RegExp(PN_PATTERN, 'g'))) {
+      const segs = partNameSegments(m[0], chunks);
+      if (!segs.length) continue; // número fora dos trechos: outras conferências cuidam
+      const ok = segs.some(w => w.filter(x => lw.has(x)).length >= Math.min(min, w.length));
+      if (!ok) out.push({ check: 'nome da peça', detail: `${m[0]} sem o nome em inglês do trecho na mesma linha (${segs.map(w => w.join(' ')).slice(0, 2).join(' | ')})`, line });
+    }
+  }
+  return out;
+}
+
+// Pedido de part number (item 5e): não responde com código de erro; sem número nos trechos, diz que não consta.
+const ERR_CODE_RX = /\b\d{2}\.[0-9A-F]{2,3}\.[0-9A-F]{2}\b|\bSC\s?\d{3}(?:-?\d{2})?\b/i;
+export function checkPartRequest(answer, { numberOrNotFound = false } = {}) {
+  const out = [], a = String(answer);
+  const code = a.match(ERR_CODE_RX);
+  if (code) out.push({ check: 'part number', detail: `respondeu com código de erro (${code[0]}) a um pedido de part number` });
+  if (numberOrNotFound && !new RegExp(PN_PATTERN).test(a) && !/n[ãa]o consta|n[ãa]o (foi )?(localizad|encontrad)/i.test(a))
+    out.push({ check: 'part number', detail: 'sem part number e sem dizer que o número não consta' });
+  return out;
+}
+
+// ── Série dita uma vez (PR de prompt; P1 e T1) ──────────────────────────────
+// expect.seriesOnce = { models: ['E82650', …] }. Reprova:
+//  - o mesmo número (part number ou SP) repetido para todos os modelos da série (P1 do #96: os 3 números do fusor
+//    repetidos para E82650, E82660 e E82670): aparece ≥ nº de modelos vezes e todos os modelos estão na resposta;
+//  - o nome da série ou a lista completa de modelos em mais de uma linha (T1: "(para a série E82650, E82660 e
+//    E82670…)" em cada linha "Fuser unit …"; ou "Série E82650:" / "Série E82660:" …).
+// Grupos diferentes com cada modelo uma vez (S1: "MP 2555 SP/3055 SP: SP3-030-062", "MP 3555 SP: SP3-030-121") passam.
+export function checkSeriesOnce(answer, { models = [] } = {}) {
+  const out = [];
+  if (models.length < 2) return out;
+  const a = String(answer), ls = lines(a);
+  const hasModel = (t, m) => new RegExp(`(^|[^0-9A-Za-z])${rxEsc(m)}(?=$|[^0-9])`, 'i').test(t);
+  const VAL_RX = new RegExp('\\bSP\\d-\\d{3}-\\d{3}\\b|' + PN_PATTERN, 'g');
+  if (models.every(m => hasModel(a, m))) {
+    const count = new Map();
+    for (const m of a.matchAll(VAL_RX)) count.set(m[0], (count.get(m[0]) || 0) + 1);
+    for (const [v, n] of count) if (n >= models.length) out.push({ check: 'série', detail: `${v} repetido para todos os modelos da série (${n}×): valor igual se diz uma vez só`, line: ls.find(l => l.includes(v)) });
+  }
+  const seriesLines = ls.filter(l => models.every(m => hasModel(l, m)) || (/s[ée]rie/i.test(l) && models.some(m => hasModel(l, m))));
+  if (seriesLines.length > 1) out.push({ check: 'série', detail: `série repetida em ${seriesLines.length} linhas: diga uma vez só`, line: seriesLines[1] });
+  return out;
+}
+
 // ── (Complemento) em conteúdo dos trechos ────────────────────────────────────
 // "(Complemento)" é só para o que não está nos trechos. Reprova a linha marcada que traz um número dos
 // trechos ou ≥ COMPLEMENT_MIN palavras seguidas iguais às dos trechos (palavras de 1 letra não contam:
@@ -427,6 +564,17 @@ export function checkProcedure(answer, procedure = {}) {
     if (!alts.some(a => new RegExp(a, 'i').test(all))) out.push({ check: 'procedimento', detail: `falta o passo do trecho: ${alts[0]}` });
   }
   const outside = lines(answer).filter(l => !COMPLEMENT_RX.test(l)).map(plain).join('\n');
+  // ordem (PR de prompt): passos de depois do serviço (ligar, página de teste…) vêm depois do último passo principal,
+  // fora do (Complemento)
+  if (procedure.after) {
+    const firstAt = alts => Math.min(...alts.map(a => { const m = outside.search(new RegExp(a, 'i')); return m < 0 ? Infinity : m; }));
+    const main = (procedure.must || []).map(firstAt).filter(Number.isFinite);
+    const last = main.length ? Math.max(...main) : -1;
+    for (const alts of procedure.after) {
+      const ok = alts.some(a => { const rx = new RegExp(a, 'gi'); let m; while ((m = rx.exec(outside))) { if (m.index > last) return true; if (!m[0]) rx.lastIndex++; } return false; });
+      if (!ok) out.push({ check: 'procedimento', detail: `passo de depois do serviço fora da ordem ou só no (Complemento): ${alts[0]}` });
+    }
+  }
   for (const f of procedure.forbid || []) {
     const m = outside.match(new RegExp(f, 'i'));
     if (m) out.push({ check: 'procedimento', detail: `passo que não está no trecho: "${m[0]}"` });
@@ -468,6 +616,9 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...(expect.model ? checkOtherModelPart(answer, sentText, expect.model) : []),
     ...(expect.forbiddenParts ? checkForbiddenParts(answer, expect.forbiddenParts, expect.ownParts || null) : []),
     ...(expect.perModel ? checkSeriesValues(answer, expect.perModel) : []),
+    ...(expect.seriesOnce ? checkSeriesOnce(answer, expect.seriesOnce) : []),
+    ...(expect.partName ? checkPartNameLine(answer, sentText) : []),
+    ...(expect.partRequest ? checkPartRequest(answer, expect.partRequest) : []),
     ...checkMapParts(answer, sentText),
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),

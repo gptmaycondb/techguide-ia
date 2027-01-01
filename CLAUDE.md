@@ -85,6 +85,7 @@ backend/
   package.json      ← dependências + start script --max-old-space-size=460
   part_annotate.js  ← anota os part numbers dos trechos com os modelos (mapa abaixo) e, na série,
                        os grupos de modelos ("[não é deste equipamento]") + 1 linha da série no começo
+                       (a ÚNICA regra de série: saiu do FORMAT_INSTRUCTION; ver AGENTS.md → "Série")
   part_models.json  ← mapa "part number → modelos" GERADO por scripts/build_part_models.mjs
                        (ver AGENTS.md → "Mapa part number → modelos"); o sync leva os dois ao Render
 .github/
@@ -300,7 +301,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 ## Avaliação com o Gemini real e bloqueio de rede
 
 > Regras completas em `AGENTS.md` → itens 11 e 12. Resumo: `eval-gemini.yml` avalia as respostas
-> reais do Gemini (roteiro de 14 perguntas; 27 pelo botão) e comenta no PR, sem bloquear o merge.
+> reais do Gemini (roteiro de 16 perguntas; 29 pelo botão) e comenta no PR, sem bloquear o merge.
 > Só roda quando muda o que vai para a IA. A chave fica só no environment `gemini-eval`. Todo teste
 > que roda o `server.js` real carrega antes o `scripts/e2e/netblock.cjs`; só a avaliação libera
 > `generativelanguage.googleapis.com`.

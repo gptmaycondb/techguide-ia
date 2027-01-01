@@ -87,7 +87,7 @@ function check(name, got, expected) {
   check('anotar de novo não repete (idempotente)', A.annotateParts(an), an);
   // Série (PR-2): equipamento de série ganha só a linha do começo; as peças não são anotadas (fora do mapa)
   { const ric = sys.replace('HP LaserJet Managed MFP E52645', 'Ricoh MP 2555/3055/3555'), e826 = sys.replace('MFP E52645', 'MFP E82650/E82660/E82670');
-    const headOf = l => `${A.SERIES_HEAD}${l}. Quando o manual der valores por modelo, responda para cada modelo.\n\n`;
+    const headOf = l => `${A.seriesLine(Object.values(require(path.join(BACKEND, 'part_models.json')).series).find(e => e.label === l))}\n\n`;
     check('equipamento que o mapa de peças não conhece (Ricoh MP 2555) → peças sem anotação; só a linha da série no começo', A.annotateParts(ric), headOf('MP 2555, MP 3055 e MP 3555') + ric);
     check('E826 (série, sem tabela por modelo) → peças sem anotação; só a linha da série no começo', A.annotateParts(e826), headOf('E82650, E82660 e E82670') + e826); }
   check('sem o arquivo (mapa ausente) → texto igual, sem erro', [A.loadPartModels(path.join(os.tmpdir(), 'nao_existe.json')), A.annotateParts(sys, null, null)], [null, sys]);
@@ -151,7 +151,17 @@ function check(name, got, expected) {
       app.includes('• MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3) • MP 3555 SP/4055 SP [vale para o MP 3555]: SP3-030-121 Initial µ count (Line speed 2) • MP 5055 SP/6055 SP [não é deste equipamento]: SP3-030-061 Initial'), true);
     check('S1 (servidor, removeOther): o SP do MP 5055/6055 sai e fica "[valor de outro modelo]"; 062 e 121 ficam',
       [srv.includes('• MP 5055 SP/6055 SP [não é deste equipamento]: [valor de outro modelo] Initial µ count (Line speed 1)'), srv.includes('SP3-030-061'), srv.includes('SP3-030-062'), srv.includes('SP3-030-121')], [true, false, true, true]);
-    check('S1: linha da série no começo do prompt', srv.startsWith('Equipamento: série MP 2555, MP 3055 e MP 3555. Quando o manual der valores por modelo, responda para cada modelo.\n\nVoce e um tecnico'), true);
+    check('S1: linha da série no começo do prompt', srv.startsWith('Equipamento: série MP 2555, MP 3055 e MP 3555 (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho (ex.: "MP 2555 SP/3055 SP"), sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.\n\nVoce e um tecnico'), true);
+    // PR de prompt: a regra da série mora só na linha da série (saiu do FORMAT_INSTRUCTION)
+    { const SER = require(path.join(BACKEND, 'part_models.json')).series;
+      const want = {
+        ricoh_mp2555_series: 'Equipamento: série MP 2555, MP 3055 e MP 3555 (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho (ex.: "MP 2555 SP/3055 SP"), sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.',
+        ricoh_imc3000: 'Equipamento: série IM C3000 e IM C3500 (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho (ex.: "IM C3000/C3500"), sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.',
+        ricoh_mpc3004: 'Equipamento: série MP C3004 e MP C3504 (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho (ex.: "MP C3004/C3504"), sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.',
+        ricoh_sp3710: 'Equipamento: série SP 3710DN e SP 3710SF (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho, sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.',
+        hp_e826: 'Equipamento: série E82650, E82660 e E82670 (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo, com os modelos copiados como estão no trecho (ex.: "E82650/E82660"), sem tirar nem juntar modelos; nunca generalize para a série o que o trecho dá só para alguns. Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.' };
+      check('linha da série nas 5 séries: texto final (valor diferente por modelo grupo por grupo; valor igual uma vez só)', Object.fromEntries(Object.entries(SER).map(([k, e]) => [k, A.seriesLine(e)])), want);
+      check('2ª passada com a linha longa: a série continua reconhecida (pula a linha inteira) e nada muda', A.annotateParts(srv, null, undefined, { removeOther: true }), srv); }
     check('idempotente (app e servidor)', [A.annotateParts(app), A.annotateParts(srv, null, undefined, { removeOther: true })], [app, srv]);
     const one = (h, body, id = null) => { const r = A.annotateParts(wrap(h, body), id, undefined, { removeOther: true }); return r.slice(r.indexOf('[1] ') + 4, r.indexOf('\n\nResponda')); };
     const hIM = 'Voce e um tecnico especialista em Ricoh IM C3000/3500.', hMC = 'Voce e um tecnico especialista em Ricoh MP C3004/3504.';
@@ -192,7 +202,7 @@ function check(name, got, expected) {
     }
     check('sem o arquivo (series ausente) → texto igual', A.annotateParts(wrap(hMP, S1L), null, null), wrap(hMP, S1L));
     check('fora do bloco dos trechos nada é anotado (só a linha do começo)', A.annotateParts(hMP + ' MP 5055/6055: SP3-030-061', null, undefined, { removeOther: true }),
-      `${A.SERIES_HEAD}MP 2555, MP 3055 e MP 3555. Quando o manual der valores por modelo, responda para cada modelo.\n\n${hMP} MP 5055/6055: SP3-030-061`);
+      `${A.seriesLine(require(path.join(BACKEND, 'part_models.json')).series.ricoh_mp2555_series)}\n\n${hMP} MP 5055/6055: SP3-030-061`);
     const AS = await import(pathToFileURL(path.join(ROOT, 'scripts/eval/assemble.mjs')).href);
     const ctx = await AS.loadEvalContext({ root: ROOT });
     const s1 = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/hallucination_cases.json'), 'utf8')).cases.find(c => c.id === 'S1');
@@ -214,8 +224,18 @@ function check(name, got, expected) {
     mut('S-M3 (sem remover o valor)', 'const v = removeOther && valueRx', 'const v = false && valueRx', probeS1, srv);
     mut('S-M4 (sem idempotência)', 'if (SERIES_TAG.test(block.slice(g.end))) continue;', '', Mx => Mx.annotateParts(srv, null, undefined, { removeOther: true }), srv);
     mut('S-M5 (modelo único sem ":" vira grupo)', "if (keys.length < 2 && !/^\\s*:/.test(text.slice(end))) continue;", '', Mx => Mx.annotateParts(wrap(hMP, 'the MP 6055 is faster')), A.annotateParts(wrap(hMP, 'the MP 6055 is faster')));
-    mut('S-M6 (sem a linha do começo)', 'return `${SERIES_HEAD}${se.label}', 'return out; `${SERIES_HEAD}${se.label}', probeS1, srv);
+    mut('S-M6 (sem a linha do começo)', 'return `${seriesLine(se)}\\n\\n${out}`;', 'return out;', probeS1, srv);
   }
+
+  console.log('\n[títulos do modelo de serviço da HP] "After performing service" vai no fim (T1 do #97)');
+  { const T = 'Voce e um tecnico especialista na HP LaserJet Managed MFP E82650/E82660/E82670.\n\nTRECHOS DO MANUAL:\n\n[1]\nRequired tools Before performing service Turn the printer power off After performing service Turn the printer power on Post service test Print any pages. Post-service test\n\nResponda baseando-se nos trechos acima.\nAfter performing service (fora dos trechos)';
+    const o = A.annotateServiceTitles(T, 'hp_e826');
+    check('HP: os 3 títulos anotados nos trechos', ['Before performing service [antes do serviço]', 'After performing service [depois do serviço: vai no fim da resposta]', 'Post service test [teste depois do serviço]', 'Post-service test [teste depois do serviço]'].map(t => o.includes(t)), [true, true, true, true]);
+    check('HP: fora do bloco dos trechos nada muda', o.endsWith('\nAfter performing service (fora dos trechos)'), true);
+    check('HP: idempotente (2ª passada igual; annotateParts completo também)', [A.annotateServiceTitles(o, 'hp_e826') === o, A.annotateParts(A.annotateParts(T, 'hp_e826', undefined, { removeOther: true }), 'hp_e826', undefined, { removeOther: true }) === A.annotateParts(T, 'hp_e826', undefined, { removeOther: true })], [true, true]);
+    check('Ricoh (sem mapa de peças): não muda', [A.annotateServiceTitles(T.replace('HP LaserJet Managed MFP E82650/E82660/E82670', 'Ricoh MP C3004'), 'ricoh_mpc3004') === T.replace('HP LaserJet Managed MFP E82650/E82660/E82670', 'Ricoh MP C3004')], [true]);
+    check('sem o part_models.json: não muda', A.annotateServiceTitles(T, 'hp_e826', null), T);
+    check('E52645 e E62655 (HP com mapa): anotam; pelo manualId', ['mfpe52645', 'mfpe62655'].map(id => A.annotateServiceTitles(T, id).includes('[depois do serviço: vai no fim da resposta]')), [true, true]); }
 
   console.log('\n[avaliador] conferência pelo mapa (sem precisar da tabela nos trechos)');
   check('só RM2-5679/RM2-5692 no E52645, sem aviso → reprova (2)', C.checkMapParts('Fusor 110V: RM2-5679-000CN\nFusor 220V: RM2-5692-000CN', sys).length, 2);
@@ -279,9 +299,11 @@ function check(name, got, expected) {
   { const sysS1 = 'Voce e um tecnico especialista na serie Ricoh MP 2555/3055/3555, multifuncional.\n\nTRECHOS DO MANUAL:\n\n[1] • MP 3555 SP/4055 SP: SP3-030-121 Initial µ count (Line speed 2) • MP 5055 SP/6055 SP: SP3-030-061 Initial µ count (Line speed 1)\n\nResponda baseando-se nos trechos acima.';
     const s1 = await runIn(copied, sysS1);
     check('série no servidor real (pasta do Render): linha da série, [vale para o MP 3555], SP do MP 5055/6055 removido',
-      [s1.up, s1.sent, s1.text.includes('Equipamento: série MP 2555, MP 3055 e MP 3555.'), s1.text.includes('[vale para o MP 3555]'), s1.text.includes('[valor de outro modelo]'), s1.text.includes('SP3-030-061'), s1.escapes], [true, 1, true, true, true, false, 0]);
+      [s1.up, s1.sent, s1.text.includes('Equipamento: série MP 2555, MP 3055 e MP 3555 (todos são deste equipamento). Valor diferente por modelo (ex.: part number, SP): responda grupo por grupo'), s1.text.includes('[vale para o MP 3555]'), s1.text.includes('[valor de outro modelo]'), s1.text.includes('SP3-030-061'), s1.escapes], [true, 1, true, true, true, false, 0]);
     const s1n = await runIn(copied.filter(f => f !== 'part_models.json'), sysS1);
-    check('série sem o part_models.json: sobe e manda o texto sem linha de série nem anotação', [s1n.up, s1n.sent, s1n.text.includes('Equipamento: série'), s1n.text.includes('SP3-030-061')], [true, 1, false, true]); }
+    check('série sem o part_models.json: sobe e manda o texto sem linha de série nem anotação', [s1n.up, s1n.sent, s1n.text.includes('Equipamento: série'), s1n.text.includes('SP3-030-061')], [true, 1, false, true]);
+    // risco registrado (PR de prompt): a regra da série mora só na linha da série; sem o mapa, não há regra de série nenhuma
+    check('série sem o part_models.json: sem regra de série nenhuma no texto (a regra saiu do FORMAT_INSTRUCTION)', [s1n.text.includes('grupo por grupo'), /Série \(ex\.:/.test(s1n.text)], [false, false]); }
 
   console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);
   process.exit(fail ? 1 : 0);

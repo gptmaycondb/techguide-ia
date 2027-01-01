@@ -2,6 +2,7 @@
 // Fonte única de verdade: a MESMA decisão (decideGrounding) gera o selo
 // "● Manual" / "⚠ Resposta geral" no ChatScreen e escolhe o bloco de contexto do prompt.
 // Usado pelo ChatScreen, pelo harness scripts/eval_hallucination.mjs e pelos testes.
+import { asksPartNumber } from './partTerms.js';
 
 export const CHUNK_CAP = 2400;
 export const MAX_ERROR_CHUNKS = 4;
@@ -186,8 +187,21 @@ export function buildContextBlock(grounding, chunks) {
   return block;
 }
 
-export function buildSystemPrompt(basePrompt, grounding, chunks) {
-  return (basePrompt || '') + buildContextBlock(grounding, chunks);
+// Pedido de part number (item 5a): "Qual o código do cooler?" não é código de erro. Sem número real no texto: a linha vai
+// para todos os equipamentos e a IA poderia copiar o número do exemplo. Vai no system quando a pergunta
+// pede o número da peça (asksPartNumber) e não traz código de erro. Fica fora do FORMAT_INSTRUCTION do servidor
+// (não conta no limite de 5000).
+export const PART_NUMBER_INSTRUCTION =
+  '\nPEDIDO DE PART NUMBER: aqui "código" é o part number da peça, não código de erro. Responda com o part number e o nome ' +
+  'da peça em inglês como estão no trecho, na mesma linha, sem tradução entre parênteses, no formato "<nome da peça em inglês, como no trecho>: <part number>". ' +
+  'Se o número estiver num trecho de código de erro, use só o part number, sem responder com o código de erro.';
+export function partNumberInstruction(query) {
+  return query && asksPartNumber(query) && extractErrorCodes(query).length === 0 ? PART_NUMBER_INSTRUCTION : '';
+}
+
+export function buildSystemPrompt(basePrompt, grounding, chunks, query = '') {
+  return (basePrompt || '') + buildContextBlock(grounding, chunks)
+    + (grounding.mode === 'code_not_found' ? '' : partNumberInstruction(query));
 }
 
 // Pipeline completo usado pelo ChatScreen, pelo harness e pelos testes.
@@ -217,7 +231,7 @@ export function assembleChatContext({ query, searchKeys, basePrompt, manualChunk
     codeLookup,
   });
   return {
-    systemPrompt: buildSystemPrompt(basePrompt, grounding, chunks),
+    systemPrompt: buildSystemPrompt(basePrompt, grounding, chunks, query),
     grounding,
     foundInManual: grounding.foundInManual,
     chunks,

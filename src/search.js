@@ -1,5 +1,6 @@
 import searchData from '../assets/search_index.json';
 import errorCodesData from '../assets/error_codes_index.json';
+import { extractErrorCodes } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
 import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared } from './partTerms.js';
 
 const SYNONYMS = {
@@ -193,6 +194,14 @@ export function preparePartIndex(key) {
   return true;
 }
 
+// Código de erro na pergunta = extractErrorCodes do chatPrompt.js (a MESMA regra da linha do part number) e trecho que
+// é seção de código de erro (começa pelo código, ou traz a "Recommended action" do CPMD). Só na ordem da vaga da peça (5b).
+export const hasErrorCodeInQuery = query => extractErrorCodes(String(query || '')).length > 0;
+const ERROR_CHUNK_HEAD = /^\s*(?:●\s*)?(?:SC\s?\d{3}|\d{2}\.[0-9A-FXYZ]{2,3}\.[0-9A-FXYZ]{2}\b)/i;
+export function isErrorCodeChunk(text) {
+  return ERROR_CHUNK_HEAD.test(text) || /\bRecommended action for (customers|call-center|onsite)/i.test(text);
+}
+
 export function searchManualForChat(query, searchKeys, brand) {
   const keys = [...new Set(searchKeys || [])];
   const base = keys.flatMap(k => searchManual(query, k, 3));
@@ -229,7 +238,16 @@ export function searchManualForChat(query, searchKeys, brand) {
   const uniq = list => list.filter((t, i) => typeof t === 'string' && t && list.indexOf(t) === i);
   if (asksNumber) {
     // sem linha de tabela (Ricoh, ou peça sem número): o melhor trecho com os sinônimos; sem ele, a base
-    const front = withPart.length ? withPart.slice(0, 3).map(c => c.text) : [expandedBestText()].filter(Boolean);
+    let ranked = withPart.map(c => c.text);
+    // "código" aqui é o part number (item 5b): sem código de erro na pergunta, trecho de tabela/lista de peças vem antes
+    // de trecho de código de erro ("Qual o código do cooler?": a tabela com "Fan (FM1) RK2-8068-000CN" antes do
+    // "57.00.01 … Main fan (FM1) failure"). O trecho de erro continua como reserva: se estava entre os 3, fica.
+    if (!hasErrorCodeInQuery(query)) {
+      const top3 = ranked.slice(0, 3), reserve = top3.find(isErrorCodeChunk);
+      ranked = [...ranked.filter(t => !isErrorCodeChunk(t)), ...ranked.filter(isErrorCodeChunk)];
+      if (reserve && !ranked.slice(0, 3).includes(reserve)) ranked = [...ranked.slice(0, 2), reserve, ...ranked.slice(2)];
+    }
+    const front = ranked.length ? ranked.slice(0, 3) : [expandedBestText()].filter(Boolean);
     return uniq([...front, ...base]);
   }
   const top = base.slice(0, PART_SLOT + 1);

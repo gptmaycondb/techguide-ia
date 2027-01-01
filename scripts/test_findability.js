@@ -2103,7 +2103,7 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
     const srcSearchReal = readFileSync(resolve(ROOT, 'src/search.js'), 'utf8')
       .replace("import searchData from '../assets/search_index.json';", 'const searchData = globalThis.__TG_SEARCH_DATA;')
       .replace("import errorCodesData from '../assets/error_codes_index.json';", 'const errorCodesData = globalThis.__TG_ERROR_CODES;')
-      .replace("from './partTerms.js';", `from ${JSON.stringify('file://' + resolve(ROOT, 'src/partTerms.js'))};`);
+      .replace(/from '\.\/(\w+)\.js';/g, (_, f) => `from ${JSON.stringify('file://' + resolve(ROOT, 'src', f + '.js'))};`); // partTerms.js, chatPrompt.js…
     globalThis.__TG_SEARCH_DATA = searchData;
     globalThis.__TG_ERROR_CODES = errorCodesData;
     const realFile = resolve(mkdtempSync(resolve(tmpdir(), 'tg-search-')), 'search.mjs');

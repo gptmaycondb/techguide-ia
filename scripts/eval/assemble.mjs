@@ -14,7 +14,7 @@ export async function loadEvalContext({ root, assemblerPath } = {}) {
   const searchSrc = readFileSync(join(ROOT, 'src/search.js'), 'utf8')
     .replace(/from '\.\.\/assets\/(search_index|error_codes_index)\.json';/g,
       (_, f) => `from ${JSON.stringify(pathToFileURL(join(ROOT, 'assets', f + '.json')).href)} with { type: 'json' };`)
-    .replace("from './partTerms.js';", `from ${JSON.stringify(pathToFileURL(join(ROOT, 'src/partTerms.js')).href)};`);
+    .replace(/from '\.\/(\w+)\.js';/g, (_, f) => `from ${JSON.stringify(pathToFileURL(join(ROOT, 'src', f + '.js')).href)};`); // partTerms.js, chatPrompt.js…
   writeFileSync(join(tmp, 'search.mjs'), searchSrc);
   const S = await import(pathToFileURL(join(tmp, 'search.mjs')).href);
   const D = await import(pathToFileURL(join(ROOT, 'src/data.js')).href);

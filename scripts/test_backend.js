@@ -992,11 +992,13 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
     'proibido: faixas de SP': 'faixas de SP (ex.: "SP3-7xx")',
     'proibido: códigos alternativos': 'códigos alternativos (ex.: "pode ser o código X")',
     'proibido: tabelas de famílias de códigos': 'tabelas ou listas de famílias de códigos',
-    'citação exata SÓ para códigos/números/nomes, com o nome da peça do trecho': 'A cópia exata vale só para códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu: escreva como no trecho, junto com o nome da peça ou função que aparece com o número. Nunca associe um número a outra peça ou função. O restante do texto do trecho vai só em português, sem o original ao lado.',
+    'citação exata SÓ para códigos/números/nomes, com o nome da peça do trecho': 'A cópia exata vale só para códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e menus: escreva como no trecho, junto com o nome da peça ou função que aparece com o número. Nunca associe um número a outra peça ou função. O restante do texto do trecho vai só em português, sem o original ao lado.',
     'idioma: sempre português do Brasil': '- Responda sempre em português do Brasil.',
     'só a 1ª linha leva o original; o resto só em português, sem "inglês (tradução)"': 'Só a primeira linha leva o texto original do manual: "<código> <descrição do manual> (<tradução>)". Em todas as outras linhas (descrição, causas, passos, observações) escreva só em português: não copie a frase em inglês e não ponha tradução entre parênteses',
     'exemplo errado/certo do formato': '(errado: "Controller stalled (Controlador travado)"; certo: "Controlador travado")',
-    'nomes de peças/placas/conectores/sinais e menus ficam como no manual, sem parênteses': 'Ficam exatamente como no manual, sem traduzir e sem tradução entre parênteses: códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais, e caminhos de menu (ex.: "Reconecte os conectores entre a Imaging IOB e a ID Chip Contact Board.").',
+    'nomes de peças/placas/conectores/sinais ficam como no manual, sem parênteses': 'Ficam exatamente como no manual, sem traduzir e sem tradução entre parênteses: códigos, part numbers, números e valores de SP, nomes de peças, placas, conectores e sinais (ex.: "Reconecte os conectores entre a Imaging IOB e a ID Chip Contact Board.").',
+    'só menu leva tradução entre parênteses (decisão C); causa, descrição e passo nunca; menu em português fica igual': '- Só nome e caminho de menu levam tradução entre parênteses, como no manual (ex.: "Manage Supplies (Gerenciar suprimentos)"); causa, descrição e passo, nunca. Menu em português fica igual.',
+    'procedimento: ligar/página de teste/zerar contador são de DEPOIS do serviço; "After performing service" vai no fim': '- Procedimento: passos na ordem; no fim, os de DEPOIS do serviço (ligar, página de teste, zerar contador): o bloco "After performing service" vai no fim, mesmo que venha antes nos trechos.',
     'texto simples, sem markdown': 'Texto simples, sem markdown: não use **, __, #, ##, crases nem tabelas.',
     'títulos curtos em linha própria; listas com • ou números': 'Títulos curtos em linha própria (ex.: "Causas:", "Solução:"); listas com • ou com números (1., 2., 3.).',
     'precedência sobre idioma/formato de instruções anteriores': 'Se alguma instrução anterior pedir outro idioma ou formato (inclusive copiar o texto do manual como está ou usar markdown), siga estas regras.',
@@ -1008,6 +1010,7 @@ console.log('\n[FORMAT_INSTRUCTION] regras de fidelidade presentes no servidor')
   check('não localizado: sugere o service manual em PDF na aba Manuais', fi.includes('sugira consultar o service manual (PDF na aba Manuais). Nada além disso.'), true);
   check('sem "manual físico" (o técnico consulta o PDF no app)', /manual f[ií]sico/.test(fi), false);
   check('não incentiva mais tabelas ("Use tabelas onde couber")', fi.includes('Use tabelas onde couber'), false);
+  check('regra da série saiu do FORMAT_INSTRUCTION (mora só na linha da série do part_annotate.js)', /Série \(ex\.:/.test(fi) || fi.includes('grupo por grupo'), false);
   check('regra antiga de cópia literal ("copie exatamente como está") removida', fi.includes('copie exatamente como está'), false);
   // Formato só em português (decisão do Maycon): nenhuma regra antiga que permita o original fora da 1ª linha
   check('regra antiga "Traduza para o português a descrição…" removida', fi.includes('Traduza para o português a descrição do código'), false);

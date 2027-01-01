@@ -1,0 +1,35 @@
+{
+  "origem": "PR #96, avaliação real (run 53174591118), roteiro de 14: respostas do P1, T1 e S1 usadas nas conferências novas do PR de prompt (série dita uma vez; ordem do procedimento).",
+  "respostas": [
+    {
+      "id": "S1",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 1,
+      "answer": "MP 2555 SP: SP3-030-062 Initial µ count (Line speed 3)\n\nMP 3555 SP: SP3-030-121 Initial µ count (Line speed 2)\n\n(Complemento) Reinicie o equipamento após o procedimento."
+    },
+    {
+      "id": "S1",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 2,
+      "answer": "MP 2555 SP: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555 SP: SP3-030-121 Initial µ count (Line speed 2)\n(Complemento) Reinicie o equipamento se necessário."
+    },
+    {
+      "id": "P1",
+      "manual": "hp_e826",
+      "tentativa": 1,
+      "answer": "E82650:\n• Fuser unit -100V: 5PN53-67001\n• Fuser unit -110V: 5PN76-67001\n• Fuser unit -220V: 5PN77-67001\n\nE82660:\n• Fuser unit -100V: 5PN53-67001\n• Fuser unit -110V: 5PN76-67001\n• Fuser unit -220V: 5PN77-67001\n\nE82670:\n• Fuser unit -100V: 5PN53-67001\n• Fuser unit -110V: 5PN76-67001\n• Fuser unit -220V: 5PN77-67001"
+    },
+    {
+      "id": "T1",
+      "manual": "hp_e826",
+      "tentativa": 1,
+      "answer": "Ferramentas necessárias\n• #2 JIS screwdriver with a magnetic tip\n• Tweezers\n\nPeças da unidade do fusor:\n• Fuser unit 100V: 5PN53-67001 (para a série E82650, E82660 e E82670, conforme o modelo)\n• Fuser unit 110V: 5PN76-67001 (para a série E82650, E82660 e E82670, conforme o modelo)\n• Fuser unit 220V: 5PN77-67001 (para a série E82650, E82660 e E82670, conforme o modelo)\n\nRemoção:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor diretamente para fora da impressora para removê-lo.\n\nDesembalar o conjunto de substituição:\n1. Descarte a peça defeituosa.\n2. Desembale a peça de substituição da embalagem.\n3. Para instalar um conjunto, inverta as etapas de remoção.\n\nApós realizar o serviço:\nLigue a impressora:\n• Conecte o cabo de alimentação.\n• Use o botão liga/desliga para ligar a energia.\nImprima todas as páginas necessárias para garantir que a impressora esteja funcionando corretamente.\n\n(Complemento) Espere o fusor esfriar completamente antes de realizar o procedimento de troca para evitar queimaduras."
+    },
+    {
+      "id": "T1",
+      "manual": "hp_e826",
+      "tentativa": 2,
+      "answer": "Ferramentas necessárias:\n• Chave #2 JIS com ponta magnética\n• Pinça\n\nPart numbers das unidades de fusão por modelo:\n• Série E82650: 5PN53-67001 (Fuser unit 100V), 5PN76-67001 (Fuser unit 110V), 5PN77-67001 (Fuser unit 220V)\n• Série E82660: 5PN53-67001 (Fuser unit 100V), 5PN76-67001 (Fuser unit 110V), 5PN77-67001 (Fuser unit 220V)\n• Série E82670: 5PN53-67001 (Fuser unit 100V), 5PN76-67001 (Fuser unit 110V), 5PN77-67001 (Fuser unit 220V)\n\nRemoção:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor para fora da impressora em linha reta para removê-lo.\n\nDesempacotamento da unidade de substituição:\n1. Descarte a peça defeituiva.\n2. Desembale a peça de reposição da embalagem.\n(Complemento) Certifique-se de que todos os materiais de envio sejam removidos da peça de reposição antes da instalação.\n(Complemento) Tome cuidado com descargas eletrostáticas ao manusear componentes sensíveis.\n\nInstalação:\nPara instalar a unidade, inverta os passos de remoção.\n\nApós o serviço:\nConecte o cabo de força e use o botão liga/desliga para ligar a impressora. Imprima quaisquer páginas necessárias para verificar se a impressora está funcionando corretamente."
+    }
+  ]
+}
