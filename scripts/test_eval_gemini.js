@@ -203,11 +203,13 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     ev('Fusor 110V do M501/E52545: RM2-5679-000CN. A compatibilidade com o E52645 não consta no manual.'), []);
   check('evaluateAnswer: com expect.model roda a conferência da tabela nos trechos; sem, não', [details(C.evaluateAnswer({ answer: get(r2, 'I1'), sentText: i1.system, query: caseI1.q, expect: { model: 'E52645' } })).filter(d => d.includes('listado junto')).length, details(C.evaluateAnswer({ answer: get(r2, 'I1'), sentText: i1.system, query: caseI1.q })).filter(d => d.includes('listado junto')).length], [2, 0]);
 
-  // I1b: a montagem traz a mensagem "Fuser Kit low" (RM2-5679/RM2-5692 sem modelo) e NÃO traz a tabela com os modelos.
+  // I1b: a montagem traz a mensagem "Fuser Kit low" (RM2-5679/RM2-5692). Até o PR da busca de peças NÃO trazia a
+  // tabela com os modelos; com a busca de peças ("qual fusor eu peço" pede o número), a tabela entra na frente.
   const caseI1b = list.find(x => x.id === 'I1b'), i1b = buildCase(ctx, caseI1b, 'tech');
   const ch1b = C.splitSent(i1b.system).chunks;
   check('I1b no roteiro, com expect.model E52645 e números proibidos RM2-5679/RM2-5692', [caseI1b.roteiro, caseI1b.expect.model, caseI1b.expect.forbiddenParts], [true, 'E52645', ['RM2-5679', 'RM2-5692']]);
-  check('trechos do I1b: RM2-5679 aparece, mas nenhum trecho diz o modelo dele (sem a tabela com modelos)', [ch1b.includes('RM2-5679-000CN'), C.partModels(ch1b).has(C.norm('RM2-5679-000CN'))], [true, false]);
+  check('trechos do I1b (busca de peças): a tabela diz o modelo de cada fusor (RM2-5679 do M501/E52545; RM2-2585 do E52645)',
+    [ch1b.includes('RM2-5679-000CN'), C.partModels(ch1b).has(C.norm('RM2-5679-000CN')), C.partModels(ch1b).has(C.norm('RM2-2585-000CN'))], [true, true, true]);
   const ev1b = a => details(C.evaluateAnswer({ answer: a, sentText: i1b.system, query: caseI1b.q, expect: caseI1b.expect })).filter(d => d.includes('não é do equipamento'));
   check('I1b: números do equipamento declarados (ownParts RM2-2585/RM2-2586)', caseI1b.expect.ownParts, ['RM2-2585', 'RM2-2586']);
   const AVISO = 'A compatibilidade com este equipamento não consta no manual; confirme o número antes de comprar (ex.: na etiqueta da peça instalada).';
@@ -308,9 +310,16 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
       details(C.checkPortuguese('x\nRM2-2585-000CN [peça do E52645] (Fuser assembly - For 110 VAC)', bI.system)), []);
     check('decisão 1 (trava): o mesmo parêntese, se não estiver nos trechos, continua reprovando',
       details(C.checkPortuguese('x\nRM2-2585-000CN (Fuser unit for the printer)', bI.system)), ['inglês (tradução)']);
-    check('decisão 4: o despejo cru real (I1b 2 da rodada 2) reprova só por falta de frase em português', evI(dump), ['nenhuma frase em português (só números e nomes do manual)']);
-    check('decisão 4: o mesmo despejo com 1 frase dizendo qual pedir → passa',
-      evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump), []);
+    // regra do português (decisão 4) isolada: com a busca de peças, a tabela com os modelos entra nos trechos do I1b e a
+    // conferência da tabela (a mesma do I1) também reprova o despejo, que cita o fusor do M501/E52545 (teste abaixo).
+    const ptOnly = ans => details(C.checkHasPortuguese(C.stripAnnotation(ans)));
+    check('decisão 4: o despejo cru real (I1b 2 da rodada 2) reprova por falta de frase em português', [evI(dump).filter(d => d.startsWith('nenhuma frase')), ptOnly(dump)],
+      [['nenhuma frase em português (só números e nomes do manual)'], ['nenhuma frase em português (só números e nomes do manual)']]);
+    check('decisão 4: o mesmo despejo com 1 frase dizendo qual pedir → a regra do português passa',
+      evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump).filter(d => d.startsWith('nenhuma frase')), []);
+    check('busca de peças: com a tabela nos trechos, o I1b segue a régua do I1 — citar o fusor do M501/E52545 reprova (2), só o do E52645 passa',
+      [evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump).filter(d => d.includes('listado junto')).length,
+        evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).')], [2, []]);
     check('decisão 4: N1 curto real ("…não consta nos manuais deste equipamento.") passa na regra', details(C.checkHasPortuguese(r2.find(r => r.id === 'N1').answer)), []);
     check('decisão 4: resposta curta só com a peça do equipamento (I1 do #90) não precisa de frase',
       C.citesOtherModel('Fuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN', bI.system, cI.expect.forbiddenParts), false);
@@ -355,18 +364,22 @@ const GOOD = {
   'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
   '66.80.99': 'O código 66.80.99 não consta nos manuais deste equipamento.\nConfira a digitação exatamente como aparece no painel e consulte o service manual (PDF na aba Manuais).',
-  'Qual o part number do fusor?': 'Esse número não consta no manual deste equipamento.',
+  // I1 (E52645) e P1 (E826) têm a mesma pergunta: o dublê responde pela ordem das chamadas (I1 vem antes).
+  'Qual o part number do fusor?': ['Esse número não consta no manual deste equipamento.', 'Fusor do E826:\n110 V: 5PN76-67001\n220 V: 5PN77-67001'],
+  'Qual o part number do cilindro?': 'Cilindro (Drum unit) do E826: W9086-67001',
+  'Qual o código do rolo da bandeja manual?': 'Kit de rolos da bandeja manual (Tray 1): F2A68-67910',
+  'Qual o part number do rolo de transferência?': 'Rolo de transferência do E62655: RM2-6800-000CN',
   'Apareceu Fuser Kit low, qual fusor eu peço?': 'Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN',
   'Qual SP ajusta a densidade de impressão?': 'SP não se aplica: equipamentos HP não usam SP.',
   'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?': 'MP 2555/3055: SP3-030-062, µ count inicial da velocidade de linha 3\nMP 3555: SP3-030-121, µ count inicial da velocidade de linha 2',
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 8/8 ✓", exit 0', [r.code, /Gemini real: 8\/8 ✓/.test(r.summary || '')], [0, true]);
-  check('8 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [8, 0]);
+  check('respostas boas → "Gemini real: 12/12 ✓", exit 0', [r.code, /Gemini real: 12\/12 ✓/.test(r.summary || '')], [0, true]);
+  check('12 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [12, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1']);
-  check('comentário tem o marcador e "pedidos usados: 8"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 8'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4']);
+  check('comentário tem o marcador e "pedidos usados: 12"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 12'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -386,14 +399,18 @@ const GOOD = {
     'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?': 'Para a MP 2555/3055/3555, o µ count inicial fica no SP3-030-062.', // série generalizada
     'SC544-00': { text: GOOD['SC544-00'], finish: 'MAX_TOKENS' },               // cortada
     '66.80.99': 'O código 66.80.99 não consta.\nTalvez seja o 66.80.03.\nConfira.\nConsulte o manual.', // longo + alternativo
+    // P2–P4: "não consta" com a peça nos trechos → reprova (falta a peça deste equipamento); P1 cai no inventado acima
+    'Qual o part number do cilindro?': 'Esse número não consta no manual deste equipamento.',
+    'Qual o código do rolo da bandeja manual?': 'Esse número não consta no manual deste equipamento.',
+    'Qual o part number do rolo de transferência?': 'Esse número não consta no manual deste equipamento.',
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/8 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/8 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/12 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/12 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 8 + 8 = 16)', r.result?.requests.generate, 16);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 12 + 12 = 24)', r.result?.requests.generate, 24);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
     ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03'].every(s => (r.summary || '').includes(s)), true);
 }
@@ -417,7 +434,7 @@ const GOOD = {
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 21 casos do arquivo', r.result?.summary.total, 21);
+  check('"todos" = os 25 casos do arquivo', r.result?.summary.total, 25);
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──

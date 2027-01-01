@@ -27,6 +27,8 @@ import { fileURLToPath } from 'url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'backend', 'part_models.json');
+// O app/site (src/partTerms.js) lê o padrão deste módulo gerado: o bundle não carrega o JSON do backend.
+const OUT_JS = join(ROOT, 'src', 'partPattern.js');
 
 // Formatos HP do índice (1 exemplo por formato em scripts/test_part_models.js):
 // RM2-2585-000CN · RM2-5679-000 · RC4-4137 · 3GY14-67901 · B5L46-60102 · CC456-60002 · L4224-60001 ·
@@ -156,10 +158,14 @@ if (isMain) {
     equipamentos,
   };
   const text = JSON.stringify(doc, null, 1) + '\n';
+  const js = `// Gerado por scripts/build_part_models.mjs (não editar à mão): o mesmo pnPattern de backend/part_models.json.\nexport const PN_PATTERN = ${JSON.stringify(PN_PATTERN)};\n`;
   if (process.argv.includes('--check')) {
     let cur = '';
     try { cur = readFileSync(OUT, 'utf8'); } catch {}
+    let curJs = '';
+    try { curJs = readFileSync(OUT_JS, 'utf8'); } catch {}
     if (cur !== text) { console.error('backend/part_models.json desatualizado: rode node scripts/build_part_models.mjs'); process.exit(1); }
+    if (curJs !== js) { console.error('src/partPattern.js desatualizado: rode node scripts/build_part_models.mjs'); process.exit(1); }
     console.log('part_models.json em dia');
   } else if (process.argv.includes('--report')) {
     for (const [id, r] of Object.entries(report)) {
@@ -169,6 +175,7 @@ if (isMain) {
     }
   } else {
     writeFileSync(OUT, text);
+    writeFileSync(OUT_JS, js);
     for (const [id, r] of Object.entries(report)) console.log(`${id}: deste=${r.own} de outro=${r.other} contraditórios=${Object.keys(r.contradict).length}`);
   }
 }

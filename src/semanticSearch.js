@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system';
+import { purgeSemanticCache } from './semanticCache.js';
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
@@ -204,6 +205,11 @@ export async function loadEmbeddings(searchKey) {
 
 export function unloadEmbeddings(searchKey) {
   delete embCache[searchKey];
+}
+
+// Chave desligada (src/semanticCache.js): apaga o modelo e os embeddings já baixados, sem baixar nada.
+export function purgeModelCache() {
+  return purgeSemanticCache(FileSystem, CACHE_DIR);
 }
 
 export function isModelReady() {

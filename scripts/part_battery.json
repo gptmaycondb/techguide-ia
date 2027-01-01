@@ -1,0 +1,305 @@
+{
+ "_sobre": "Bateria da busca de peças (scripts/test_part_search.js). Perguntas geradas dos termos do dicionário (src/partTerms.js: terms + aliases de cada grupo). Alvos = part numbers conferidos a olho nas linhas das tabelas do índice. Nos HP E52645/E62655 os rolos de bandeja só são vendidos em kit: o alvo é o kit.",
+ "modelos": [
+  "Qual o part number do {t}?",
+  "qual o código do {t}?",
+  "{t}",
+  "part number do {t}"
+ ],
+ "alvos": {
+  "mfpe52645": {
+   "fusor": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
+   "rolo_pegador": [
+    "F2A68-67913",
+    "F2A68-67914",
+    "F2A68-67910"
+   ],
+   "rolo_alimentacao": [
+    "F2A68-67914",
+    "RM2-5752",
+    "F2A68-67913"
+   ],
+   "rolo_separador": [
+    "F2A68-67914",
+    "RM2-5752",
+    "F2A68-67910"
+   ],
+   "kit_rolos": [
+    "F2A68-67913",
+    "F2A68-67914",
+    "F2A68-67910"
+   ],
+   "rolo_transferencia": [
+    "RM2-2039",
+    "F2A68-67910"
+   ],
+   "kit_manutencao": [
+    "B5L52-67903",
+    "W5U23-67901"
+   ],
+   "bandeja_manual": [
+    "F2A68-67914",
+    "F2A68-67910"
+   ],
+   "tray_2": [
+    "RM2-5690",
+    "RM2-5701",
+    "RM2-5691",
+    "F2A68-67914"
+   ],
+   "formatadora": [
+    "1PV64-60002",
+    "1PV64-60003"
+   ],
+   "fonte": [
+    "RM2-7951",
+    "RM2-7952"
+   ],
+   "fonte_alta": [
+    "RM3-7424",
+    "RM3-7475"
+   ],
+   "laser": [
+    "RM2-2891",
+    "RM2-4860"
+   ],
+   "painel": [
+    "B5L47-67018"
+   ],
+   "adf": [
+    "F2A76-67909",
+    "W5U23-67901",
+    "B5L52-67903"
+   ],
+   "kit_rolos_adf": [
+    "W5U23-67901"
+   ],
+   "toner": [
+    "CF289-67901",
+    "CF289-67902",
+    "CF289-67903",
+    "CF287"
+   ],
+   "grampeador": [
+    "B5L46-60102"
+   ]
+  },
+  "mfpe62655": {
+   "fusor": [
+    "RM2-1256-020CN",
+    "RM2-1257-020CN",
+    "RM2-1257-000CN"
+   ],
+   "rolo_pegador": [
+    "RM2-1275",
+    "J8J70-67903",
+    "J8J70-67906"
+   ],
+   "rolo_alimentacao": [
+    "J8J70-67903",
+    "J8J70-67906"
+   ],
+   "rolo_separador": [
+    "J8J70-67903",
+    "J8J70-67906"
+   ],
+   "kit_rolos": [
+    "J8J70-67903",
+    "J8J70-67906"
+   ],
+   "rolo_transferencia": [
+    "RM2-6800",
+    "5851-7207"
+   ],
+   "kit_manutencao": [
+    "L0H24-67903",
+    "L0H25-67903",
+    "J8J87-67903",
+    "J8J88-67903"
+   ],
+   "bandeja_manual": [
+    "J8J70-67903",
+    "RM2-1271"
+   ],
+   "tray_2": [
+    "RM2-0858",
+    "RM2-6766",
+    "J8J70-67906"
+   ],
+   "formatadora": [
+    "3GY14-67902",
+    "7PS94-67901"
+   ],
+   "fonte": [
+    "RM2-6797",
+    "RM2-6798",
+    "RM2-1318",
+    "RM2-1319"
+   ],
+   "fonte_alta": [
+    "RM2-9337",
+    "RM2-9335",
+    "RM2-9336"
+   ],
+   "laser": [
+    "RM2-0906"
+   ],
+   "painel": [
+    "B5L47-67018",
+    "RM2-1259",
+    "5851-7975"
+   ],
+   "adf": [
+    "J8J70-67906",
+    "5851-7202",
+    "5851-7203",
+    "5851-7204"
+   ],
+   "kit_rolos_adf": [
+    "5851-7202",
+    "J8J70-67906"
+   ],
+   "toner": [
+    "CF237-67901",
+    "CF237-67902",
+    "W1470-67901",
+    "CF327-67901"
+   ],
+   "grampeador": [
+    "RK2-8148"
+   ]
+  },
+  "hp_e826": {
+   "fusor": [
+    "5PN53-67001",
+    "5PN76-67001",
+    "5PN77-67001",
+    "5PN53A",
+    "5PN76A",
+    "5PN77A"
+   ],
+   "cilindro": [
+    "W9086-67001",
+    "W9086MC"
+   ],
+   "revelador": [
+    "5PN82-67002"
+   ],
+   "rolo_pegador": [
+    "JC93-01721A",
+    "5QJ90-60128"
+   ],
+   "rolo_alimentacao": [
+    "JC66-05466A",
+    "JC93-01726A"
+   ],
+   "rolo_separador": [
+    "JC93-01726A"
+   ],
+   "kit_rolos": [
+    "5RC03-67001",
+    "5PN66-67001"
+   ],
+   "correia_transferencia": [
+    "5PN85-67001"
+   ],
+   "bandeja_manual": [
+    "5RC03-67001",
+    "JC90-01844A",
+    "JC93-01721A"
+   ],
+   "tray_2": [
+    "5QK09-60120",
+    "5PN66-67001",
+    "5QJ90-60128"
+   ],
+   "formatadora": [
+    "3SJ33-60002",
+    "3SJ33-60001"
+   ],
+   "fonte": [
+    "JC44-00149C",
+    "JC44-00150C",
+    "JC44-00236C"
+   ],
+   "fonte_alta": [
+    "5QK09-60001",
+    "5QK09-60104"
+   ],
+   "laser": [
+    "JC97-05147A"
+   ],
+   "painel": [
+    "3SJ15-60101",
+    "5QK42-60104"
+   ],
+   "adf": [
+    "5RC00-67001",
+    "5QJ90-61042"
+   ],
+   "kit_rolos_adf": [
+    "5RC00-67001",
+    "5851-7202"
+   ],
+   "toner": [
+    "W9084-67006",
+    "W9085-67007"
+   ]
+  }
+ },
+ "topico": {
+  "hp": {
+   "manual": "hp_e826",
+   "grupos": {
+    "correia_fusor": "fuser belt",
+    "rolo_pressao": "pressure roller",
+    "duplex": "duplex",
+    "finalizador": "finisher"
+   }
+  },
+  "ricoh": {
+   "manual": "ricoh_imc3000",
+   "grupos": {
+    "unidade_fusao": "fusing unit",
+    "rolo_aquecedor": "hot roller",
+    "rolo_pressao": "pressure roller",
+    "pcdu": "pcdu",
+    "unidade_cilindro": "drum unit",
+    "cilindro": "drum",
+    "unidade_revelacao": "development unit",
+    "revelador": "develop",
+    "correia_transferencia": "transfer belt",
+    "rolo_transferencia": "transfer roller",
+    "bandeja_manual": "bypass",
+    "rolo_pegador": "pick-up roller|pickup roller",
+    "rolo_alimentacao": "feed roller",
+    "rolo_separador": "separation roller|friction pad",
+    "frasco_toner": "toner bottle",
+    "frasco_residual": "waste toner",
+    "rolo_carga": "charge roller",
+    "lamina_limpeza": "cleaning blade",
+    "duplex": "duplex",
+    "finalizador": "finisher",
+    "adf": "ardf|adf|spdf|document feeder",
+    "tray_1": "tray 1",
+    "tray_2": "tray 2"
+   }
+  }
+ },
+ "procedimento": {
+  "modelo": "como trocar o {t}",
+  "alvo": {
+   "fusor": "remove the fuser|fuser[^.]{0,60}(removal|remove)|(removal|remove)[^.]{0,60}fuser",
+   "rolo_pegador": "(remove|removal)[^.]{0,80}(pickup|pick-up) roller|(pickup|pick-up) roller[^.]{0,80}(remove|removal)",
+   "rolo_alimentacao": "(remove|removal)[^.]{0,80}(feed|forward) roller|(feed|forward) roller[^.]{0,80}(remove|removal)",
+   "rolo_transferencia": "(remove|removal)[^.]{0,80}transfer roller|transfer roller[^.]{0,80}(remove|removal)",
+   "correia_transferencia": "(remove|removal)[^.]{0,80}(transfer belt|ptb)|(transfer belt|ptb)[^.]{0,80}(remove|removal)",
+   "formatadora": "(remove|removal)[^.]{0,80}formatter|formatter[^.]{0,80}(remove|removal)",
+   "painel": "(remove|removal)[^.]{0,80}control panel|control panel[^.]{0,80}(remove|removal)",
+   "laser": "(remove|removal)[^.]{0,80}laser|laser[^.]{0,80}(remove|removal)"
+  }
+ }
+}

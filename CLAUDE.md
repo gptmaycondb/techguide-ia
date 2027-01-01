@@ -129,7 +129,12 @@ scripts/
   build_index.py    ← indexador v2; reprocessa todos os PDFs
 src/
   data.js           ← manuais, AI_PROVIDERS (lista de provedores), API_URL, DEFAULT_PROVIDER
-  search.js         ← searchManual(), searchErrorCode(), hasRelevantContent(), MANUAL_INDEX_MAP
+  search.js         ← searchManual(), searchManualForChat() (busca do chat, com peças), searchErrorCode(),
+                       hasRelevantContent(), MANUAL_INDEX_MAP
+  partTerms.js      ← dicionário de peças POR MARCA (fonte única: app, site, avaliador); ver AGENTS.md
+                       → "Busca de peças e dicionário"
+  partPattern.js    ← padrão de part number GERADO por scripts/build_part_models.mjs (não editar)
+  semanticCache.js  ← SEMANTIC_ENABLED = false (semântica no aparelho desligada) + apagar o modelo baixado
   ChatScreen.js     ← fluxo de chat; monta contexto e chama API (usa ScrollView, não FlatList)
   onboarding.js     ← textos e passos do tutorial (1ª vez por usuário; "Ver tutorial" no menu)
   tutorialPlatform(.web).js← passo 4 e chave do visto por plataforma (site: hash do e-mail)
@@ -294,7 +299,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 ## Avaliação com o Gemini real e bloqueio de rede
 
 > Regras completas em `AGENTS.md` → itens 11 e 12. Resumo: `eval-gemini.yml` avalia as respostas
-> reais do Gemini (roteiro de 8 perguntas; 21 pelo botão) e comenta no PR, sem bloquear o merge.
+> reais do Gemini (roteiro de 12 perguntas; 25 pelo botão) e comenta no PR, sem bloquear o merge.
 > Só roda quando muda o que vai para a IA. A chave fica só no environment `gemini-eval`. Todo teste
 > que roda o `server.js` real carrega antes o `scripts/e2e/netblock.cjs`; só a avaliação libera
 > `generativelanguage.googleapis.com`.
@@ -485,6 +490,10 @@ O discriminador é `isNew = !!req.body.query`.
 ---
 
 ## Busca semântica (embeddings)
+
+> **No app/site: desligada** (`src/semanticCache.js` → `SEMANTIC_ENABLED = false`). O chat usa a busca por
+> palavra + dicionário de peças (`searchManualForChat`); o app não baixa o modelo e apaga o que já baixou.
+> O texto abaixo descreve o caminho do servidor (não usado pelo app: contrato legado) e a geração dos arquivos.
 
 **Modelo:** `paraphrase-multilingual-MiniLM-L12-v2` — 384 dimensões, suporta português,
 sem API key. Usado tanto para gerar (Python) quanto para embedar queries (Node.js).
