@@ -170,6 +170,44 @@ const hasTarget = (chunks, targets) => chunks.some(t => targets.some(p => t.incl
 const count = (rs, k) => rs.filter(r => r[k]).length;
 const groupOf = (brand, id) => T.PART_GROUPS[brand].find(g => g.id === id);
 
+console.log('\n[item 5] "código" de peça = part number, não código de erro');
+{
+  const S = ctx.S, CP = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
+  const cool = newChunks('mfpe52645', 'Qual o código do cooler?');
+  const firstRk = cool.findIndex(t => t.includes('RK2-8068'));
+  check('5c: "Qual o código do cooler?" (E52645) → o 1º trecho com RK2-8068 não é o do erro 57.00.01 (é tabela de peças)',
+    [firstRk >= 0, firstRk >= 0 && !/57\.00\.01/.test(cool[firstRk]), firstRk >= 0 && S.isErrorCodeChunk(cool[firstRk])], [true, true, false]);
+  check('5b: o trecho do 57.00.01 continua entre os enviados (reserva, depois das tabelas)',
+    [cool.some(t => t.includes('57.00.01')), cool.findIndex(t => t.includes('57.00.01')) > firstRk], [true, true]);
+  const err = A.buildCase(ctx, { id: 'b', manual: 'mfpe52645', q: 'qual o part number da peça do erro 57.00.01?' }, 'tech').r;
+  check('5c: "qual o part number da peça do erro 57.00.01?" continua trazendo o trecho do erro (1º trecho, com o RK2-8068)',
+    [/^\s*57\.00\.01/.test(err.chunks[0] || ''), (err.chunks[0] || '').includes('RK2-8068')], [true, true]);
+  const noCode = S.searchManualForChat('qual o part number da ventoinha?', ctx.MANUALS.find(m => m.id === 'mfpe52645').searchKeys, 'hp');
+  const QS = ['qual o part number da peça do erro 57.00.01?', 'peça do 13.B9.A1', 'part number do SC544-00', 'peça do SC 544', 'qual o part number da peça do J001?', 'Qual o código do cooler?', 'qual o código da gaveta 2?'];
+  check('5b: só reordena sem código de erro na pergunta (HP 57.00.01 / 13.B9.A1, Ricoh SC544-00 / SC 544, J001)',
+    QS.map(S.hasErrorCodeInQuery), [true, true, true, true, true, false, false]);
+  check('5b: uma regra só — a vaga da peça e a linha do part number decidem igual (extractErrorCodes), inclusive no J001',
+    QS.map(q => S.hasErrorCodeInQuery(q) === (CP.extractErrorCodes(q).length > 0)), QS.map(() => true));
+  check('5b: J001 (só o extractErrorCodes pegava) — sem a linha do part number e sem reordenar',
+    [CP.partNumberInstruction('qual o part number da peça do J001?'), S.hasErrorCodeInQuery('qual o part number da peça do J001?')], ['', true]);
+  check('5b: o search.js não tem regra própria de código na pergunta', /ERROR_CODE_IN_QUERY/.test(read('src/search.js')), false);
+  check('5b: sem código de erro ("qual o part number da ventoinha?"), o 1º trecho é tabela de peças', S.isErrorCodeChunk(noCode[0] || ''), false);
+  check('5b: trecho de código de erro reconhecido (começa pelo código / "Recommended action for …")',
+    ['57.00.01 to.continue Main fan (FM1) failure.', 'SC544-00 Fusing temperature', 'x Recommended action for customers Follow', 'Fan (FM1) RK2-8068-000CN Internal assemblies'].map(S.isErrorCodeChunk), [true, true, true, false]);
+  // 5a: a linha do pedido de part number
+  const L = CP.PART_NUMBER_INSTRUCTION;
+  check('5a: linha do pedido de part number (texto)', L, '\nPEDIDO DE PART NUMBER: aqui "código" é o part number da peça, não código de erro. Responda com o part number e o nome da peça em inglês como estão no trecho, na mesma linha, sem tradução entre parênteses, no formato "<nome da peça em inglês, como no trecho>: <part number>". Se o número estiver num trecho de código de erro, use só o part number, sem responder com o código de erro.');
+  check('5a: a linha não tem nada que case com o padrão de part number (vai para todos os equipamentos)', [new RegExp(T.PART_NUMBER_SOURCE).test(L), /RK2-8068/.test(L)], [false, false]);
+  check('5a: linha do pedido de part number: até 400 caracteres (fora do FORMAT_INSTRUCTION)', L.length <= 400, true);
+  check('5a: vai quando pede número sem código de erro; não vai com código de erro nem sem pedido de número',
+    ['Qual o código do cooler?', 'Qual o part number do fusor?', 'qual fusor eu peço?', 'qual o part number da peça do erro 57.00.01?', 'qual o código SC544-00', 'como trocar o fusor', '66.80.03'].map(q => CP.partNumberInstruction(q) === L),
+    [true, true, true, false, false, false, false]);
+  const sysCool = A.buildCase(ctx, { id: 'b', manual: 'mfpe52645', q: 'Qual o código do cooler?' }, 'tech').system;
+  check('5a: no system do "Qual o código do cooler?" a linha vem depois dos trechos (instrução, fora do bloco)',
+    [sysCool.includes(L), sysCool.indexOf(L) > sysCool.indexOf('Responda baseando-se nos trechos acima.')], [true, true]);
+  check('5a: system do "66.80.03" sem a linha', A.buildCase(ctx, { id: 'b', manual: 'mfpe52645', q: '66.80.03' }, 'tech').system.includes('PEDIDO DE PART NUMBER'), false);
+}
+
 console.log('\n[regras na busca] a pergunta cai na peça certa');
 {
   const q1 = newChunks('mfpe52645', 'qual o código da gaveta 1?');

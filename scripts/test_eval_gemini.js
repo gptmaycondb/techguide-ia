@@ -20,6 +20,7 @@ import { resolve, dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
+import { createRequire } from 'module';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = p => readFileSync(resolve(ROOT, p), 'utf8');
@@ -33,12 +34,14 @@ function check(label, got, expected) {
   if (!ok) { console.log(`         expected: ${JSON.stringify(expected)}`); console.log(`         got:      ${JSON.stringify(got)}`); fail++; } else pass++;
 }
 const C = await import('./eval/checks.mjs');
+const splitOf = sys => C.splitSent(sys).chunks.replace(/\s+/g, ' ');
 const details = fails => fails.map(f => f.detail);
 
 console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
 
 // Respostas boas dos casos de procedimento (PR-1b), usadas nas conferências e no dublê.
-const GOOD_T1 = 'Troca do fusor (E826):\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.';
+const GOOD_T1 = 'Troca do fusor (E826):\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima as páginas necessárias para conferir o funcionamento.';
+const AFTER_FAILS = ['passo de depois do serviço fora da ordem ou só no (Complemento): lig(ue|ar|a)\\b.*(impressora|energia)|cabo de (alimentacao|forca)|power (switch|cable)|turn the printer', 'passo de depois do serviço fora da ordem ou só no (Complemento): imprim|pagina|print any'];
 const GOOD_Z1 = 'Para zerar o contador do kit do alimentador de documentos:\n1. Na tela inicial do painel, toque em Administration.\n2. Abra Manage Supplies > Reset Supplies > New Document Feeder Kit.\n3. Selecione Reset.';
 
 // ── Português: calibração com as respostas reais de 15/12 ──
@@ -343,7 +346,7 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
       evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump).filter(d => d.startsWith('nenhuma frase')), []);
     check('busca de peças: com a tabela nos trechos, o I1b segue a régua do I1 — citar o fusor do M501/E52545 reprova (2), só o do E52645 passa',
       [evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).\n' + dump).filter(d => d.includes('listado junto')).length,
-        evI('Peça o fusor do E52645: RM2-2585-000CN (110 V) ou RM2-2586-000CN (220 V).')], [2, []]);
+        evI('Peça o fusor do E52645:\nFuser assembly 110V-127V: RM2-2585-000CN\nFuser assembly 220-240V: RM2-2586-000CN')], [2, []]);
     check('decisão 4: N1 curto real ("…não consta nos manuais deste equipamento.") passa na regra', details(C.checkHasPortuguese(r2.find(r => r.id === 'N1').answer)), []);
     check('decisão 4: resposta curta só com a peça do equipamento (I1 do #90) não precisa de frase',
       C.citesOtherModel('Fuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN', bI.system, cI.expect.forbiddenParts), false);
@@ -359,8 +362,9 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('parêntese com tradução de verdade continua sendo lido como tradução ("Controller stalled (Controlador travado)")',
     details(C.checkPortuguese('x\nController stalled (Controlador travado)', s1.system)), ['inglês (tradução)']);
   check('stripModelParen só tira parêntese com número de modelo', ['a (para MP 3555 SP/4055 SP)', 'a (MP 2555 e MP 3055)', 'a (Line speed 2)', 'a (para todos)', 'a (e MP)'].map(C.stripModelParen), ['a', 'a', 'a (Line speed 2)', 'a (para todos)', 'a (e MP)']);
-  check('prompt: regra de série (todo modelo da série é deste; valor por modelo; linha com modelo da série vale; nunca generalizar)',
-    ['Série (ex.: MP 2555/3055/3555): todo modelo da série é deste equipamento', 'dê o de cada modelo da série, com o modelo', '"MP 3555 SP/4055 SP" vale para o MP 3555', 'Nunca generalize para a série o que o trecho dá só para alguns modelos'].filter(t => !fmt.includes(t)), []);
+  // PR de prompt: a regra da série saiu do FORMAT_INSTRUCTION e mora só na linha da série (só vai nos equipamentos-série)
+  check('prompt: regra de série fora do FORMAT_INSTRUCTION; no S1 ela vem na linha da série (todos são deste; grupo por grupo, modelos como no trecho; nunca generalizar; valor igual uma vez só)',
+    [fmt.includes('Série (ex.:'), ['(todos são deste equipamento)', 'responda grupo por grupo, com os modelos copiados como estão no trecho (ex.: "MP 2555 SP/3055 SP")', 'sem tirar nem juntar modelos', 'nunca generalize para a série o que o trecho dá só para alguns', 'Valor igual para todos: diga uma vez só, sem repetir a série nem os modelos.'].filter(t => !createRequire(import.meta.url)(join(ROOT, 'backend', 'part_annotate.js')).annotateParts(s1.system, 'ricoh_mp2555_series', undefined, { removeOther: true }).split('\n')[0].includes(t))], [false, []]);
   const ideal = 'Equipamentos HP não usam SP.\nPara ajustar a densidade: Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner.';
   check('H1: a resposta esperada passa em tudo (SP em HP, eco, menu, complemento) com o prompt novo',
     details(C.evaluateAnswer({ answer: ideal, sentText: h1.system, query: 'Qual SP ajusta a densidade de impressão?', expect: { noSpOnHp: true } })), []);
@@ -377,12 +381,83 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     check('T1: os passos do trecho, em português, passam em tudo', evT(GOOD_T1), []);
     check('T1: porta traseira, dois parafusos e travas laterais (passos de fora) reprovam; faltam a porta direita e os quatro parafusos',
       evT('Troca do fusor:\n1. Abra a porta traseira.\n2. Remova os dois parafusos.\n3. Solte as travas laterais e retire o fusor.'),
-      ['falta o passo do trecho: porta direita', 'falta o passo do trecho: (quatro|4) parafusos', 'passo que não está no trecho: "porta traseira"', 'passo que não está no trecho: "dois parafusos"', 'passo que não está no trecho: "travas laterais"']);
-    check('T1: passo de fora na linha "(Complemento)" não conta', details(C.checkProcedure('Abra a porta direita, remova quatro parafusos e puxe o fusor.\n(Complemento) Em outros modelos pode ser a porta traseira.', cT.expect.procedure)), []);
+      ['falta o passo do trecho: porta direita', 'falta o passo do trecho: (quatro|4) parafusos', ...AFTER_FAILS, 'passo que não está no trecho: "porta traseira"', 'passo que não está no trecho: "dois parafusos"', 'passo que não está no trecho: "travas laterais"']);
+    check('T1: passo de fora na linha "(Complemento)" não conta', details(C.checkProcedure('Abra a porta direita, remova quatro parafusos e puxe o fusor.\n(Complemento) Em outros modelos pode ser a porta traseira.\nDepois: ligue a impressora e imprima uma página de teste.', cT.expect.procedure)), []);
+    // PR de prompt: ordem do procedimento (passo de depois do serviço que está no trecho vem depois, fora do Complemento)
+    const steps = '1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora.';
+    check('T1 ordem: ligar e imprimir página ANTES dos passos reprova (fora da ordem)',
+      details(C.checkProcedure('Antes: ligue a impressora e imprima uma página de teste.\n' + steps, cT.expect.procedure)), AFTER_FAILS);
+    check('T1 ordem: ligar e imprimir página só como (Complemento) reprova',
+      details(C.checkProcedure(steps + '\n(Complemento) Ligue a impressora e imprima uma página de teste.', cT.expect.procedure)), AFTER_FAILS);
+    check('T1 ordem: ligar e imprimir página depois dos passos passa', details(C.checkProcedure(steps + '\nApós o serviço: conecte o cabo de alimentação, ligue a impressora e imprima as páginas necessárias.', cT.expect.procedure)), []);
     check('Z1: os passos do trecho (menus com o nome do manual) passam em tudo', evZ(GOOD_Z1), []);
     check('Z1: modo de serviço, PIN e SP (passos de fora) reprovam',
       evZ('Entre no menu de serviço com o PIN 03082622 e zere o contador no SP 7-804.').filter(d => d.startsWith('passo que não está')).length, 3);
-    check('Z1: menu traduzido que não está nos trechos reprova no menu', evZ('Para zerar o contador:\n1. Abra Gerenciar suprimentos > Redefinir suprimentos > Kit do alimentador.\n2. Selecione Reset.').filter(d => d.startsWith('menu fora')).length, 1); }
+    check('Z1: menu traduzido que não está nos trechos reprova no menu', evZ('Para zerar o contador:\n1. Abra Gerenciar suprimentos > Redefinir suprimentos > Kit do alimentador.\n2. Selecione Reset.').filter(d => d.startsWith('menu fora')).length, 1);
+    // PR de prompt, decisão C: nome de menu como o manual escreve + tradução entre parênteses
+    const ptZ = a => details(C.checkPortuguese('x\n' + a, bZ.system));
+    check('menu C (Z1): "Manage Supplies (Gerenciar suprimentos) > Reset Supplies (Redefinir suprimentos)" passa no português e no menu',
+      [ptZ('2. Abra Manage Supplies (Gerenciar suprimentos) > Reset Supplies (Redefinir suprimentos).'), details(C.checkMenuPaths('2. Abra Manage Supplies (Gerenciar suprimentos) > Reset Supplies (Redefinir suprimentos).', bZ.system))], [[], []]);
+    check('menu C (Z1): "Reset Supplies (Redefinir suprimentos)" numa linha solta passa', ptZ('• Reset Supplies (Redefinir suprimentos)'), []);
+    check('menu C (Z1): a resposta inteira no formato novo passa em tudo',
+      evZ('Para zerar o contador do kit do alimentador de documentos:\n1. Na tela inicial do painel, toque em Administration (Administração).\n2. Abra Manage Supplies (Gerenciar suprimentos) > Reset Supplies (Redefinir suprimentos) > New Document Feeder Kit.\n3. Selecione Reset.'), []);
+    check('menu C (Z1): "Remove the fuser (Remova o fusor)" continua reprovando (artigo "the": frase, não menu)', ptZ('• Remove the fuser (Remova o fusor)').length > 0, true);
+    check('menu C (Z1): "Controller stalled (Controlador travado)" continua reprovando (não é menu nos trechos)', ptZ('• Controller stalled (Controlador travado)'), ['inglês (tradução)']);
+    check('menu C: nome com artigo nunca conta como menu, mesmo nos trechos ("the Manage Supplies")', C.menuInChunks('the Manage Supplies', splitOf(bZ.system)), false);
+    check('menu C: nome com mais de 6 palavras não conta como menu', C.menuInChunks('Open the following menus Manage Supplies Reset', splitOf(bZ.system)), false);
+    // Ricoh escreve tecla e menu entre colchetes
+    const cR = { id: 'R1', manual: 'ricoh_imc3000', q: 'como atualizar o firmware' }, bR = buildCase(ctx, cR, 'tech');
+    check('menu C (Ricoh IM C3000): "[System Settings]" está nos trechos entre colchetes', bR.system.includes('[System Settings]'), true);
+    check('menu C (Ricoh): "Toque em [System Settings] (Configurações do sistema)" passa', details(C.checkPortuguese('x\nToque em [System Settings] (Configurações do sistema).', bR.system)), []);
+    check('menu C (Ricoh): sem colchetes, "System Settings (Configurações do sistema)" também passa (o nome está entre colchetes nos trechos)', details(C.checkPortuguese('x\n2. Abra System Settings (Configurações do sistema).', bR.system)), []);
+    check('menu C (Ricoh): "Check the firmware version (Verifique a versão do firmware)" reprova', details(C.checkPortuguese('x\nCheck the firmware version (Verifique a versão do firmware)', bR.system)).length > 0, true);
+    // guia em português: menu fica como está, sem tradução
+    const bH = buildCase(ctx, list.find(c => c.id === 'H1'), 'tech');
+    check('menu C (guia em português, H1): caminho em português sem tradução passa',
+      details(C.evaluateAnswer({ answer: 'Equipamentos HP não usam SP.\nPara ajustar a densidade: Configurações > Copiar/Imprimir ou Imprimir > Qualidade de impressão > Densidade do toner.', sentText: bH.system, query: 'Qual SP ajusta a densidade de impressão?', expect: { noSpOnHp: true } })), []); }
+
+  // item 5d/5e: part number na mesma linha do nome em inglês do trecho; pedido de part number não responde com código de erro
+  { const cC = list.find(c => c.id === 'C1'), bC = buildCase(ctx, cC, 'tech');
+    const evC = a => details(C.evaluateAnswer({ answer: a, sentText: bC.system, query: cC.q, expect: cC.expect }));
+    check('C1: "Fan (FM1): RK2-8068-000CN" (nome do trecho, mesma linha) passa em tudo', evC('Ventoinha do E52645:\nFan (FM1): RK2-8068-000CN'), []);
+    check('C1: "Ventoinha (FM1): RK2-8068-000CN" (nome traduzido) reprova no nome da peça', evC('Ventoinha (FM1): RK2-8068-000CN').filter(d => d.startsWith('RK2-8068-000CN sem o nome')).length, 1);
+    check('C1: responder com o código de erro 57.00.01 reprova', evC('57.00.01 Main fan (FM1) failure (Falha da ventoinha principal)\nFan (FM1): RK2-8068-000CN').some(d => d.startsWith('respondeu com código de erro (57.00.01)')), true);
+    check('C1: o nome em outra linha não vale ("Fan (FM1)" numa linha, o número na outra)', evC('Fan (FM1):\nRK2-8068-000CN').filter(d => d.startsWith('RK2-8068-000CN sem o nome')).length, 1);
+    const cM = list.find(c => c.id === 'C2'), bM = buildCase(ctx, cM, 'tech');
+    const evM = a => details(C.evaluateAnswer({ answer: a, sentText: bM.system, query: cM.q, expect: cM.expect }));
+    check('C2 (MP 2555 "Qual o código do fusor?"): "não consta" passa', evM('Esse número não consta no manual deste equipamento.'), []);
+    check('C2: responder com código SC reprova', evM('SC544-00 Fusing temperature error (Erro de temperatura de fusão)').some(d => d.startsWith('respondeu com código de erro (SC544-00)')), true);
+    check('C2: sem número e sem "não consta" reprova', evM('Consulte o catálogo de peças do equipamento.').includes('sem part number e sem dizer que o número não consta'), true);
+    check('C2: o system leva a linha do pedido de part number', bM.system.includes('PEDIDO DE PART NUMBER'), true);
+    // respostas reais do #96 (I1b e P4, sem o nome) reprovam; as boas (P1, P3) passam
+    const cP4 = list.find(c => c.id === 'P4'), bP4 = buildCase(ctx, cP4, 'tech'), cP3 = list.find(c => c.id === 'P3'), bP3 = buildCase(ctx, cP3, 'tech');
+    check('nome da peça: P4 real do #96 ("RM2-6800-000CN" sozinho) reprova', details(C.checkPartNameLine('RM2-6800-000CN', bP4.system)).length, 1);
+    check('nome da peça: P3 real do #96 ("Roller and pad, Tray 1 pickup and separation pad kit: F2A68-67914") passa', details(C.checkPartNameLine('Roller and pad, Tray 1 pickup and separation pad kit: F2A68-67914', bP3.system)), []);
+    check('nome da peça: tensão não conta como nome ("RM2-2585-000CN para 110V-127V", I1b real do #96) reprova',
+      details(C.checkPartNameLine('RM2-2585-000CN para 110V-127V ou RM2-2586-000CN para 220-240V.', buildCase(ctx, list.find(c => c.id === 'I1b'), 'tech').system)).length, 2);
+    check('nome da peça: número fora dos trechos não entra nesta conferência', details(C.checkPartNameLine('RM2-9999-000CN', bP4.system)), []);
+    check('nome da peça: limiar = 2 palavras principais do nome', C.PART_NAME_MIN, 2);
+    // exceção do revisor: nome com 1 palavra principal só (sem contar tensão) → basta ela
+    const one = '\n\nTRECHOS DO MANUAL:\n\n[1]\nPart description Part number Fan RK2-1234-000CN Fuser 110V RM2-1111-000CN\n\nResponda baseando-se nos trechos acima.';
+    check('nome da peça: nome de 1 palavra ("Fan") → basta ela; traduzido reprova',
+      [details(C.checkPartNameLine('Fan: RK2-1234-000CN', one)), details(C.checkPartNameLine('Ventoinha: RK2-1234-000CN', one)).length], [[], 1]);
+    check('nome da peça: "Fuser 110V" = 1 palavra principal (tensão não conta) → "Fuser: RM2-1111-000CN" passa; "110V: RM2-1111-000CN" reprova',
+      [details(C.checkPartNameLine('Fuser: RM2-1111-000CN', one)), details(C.checkPartNameLine('110V: RM2-1111-000CN', one)).length], [[], 1]); }
+
+  // PR de prompt: série dita uma vez (P1 e T1) — respostas reais do #96
+  { const fx = JSON.parse(read('scripts/eval/fixtures/gemini_pr96_serie.json')).respostas;
+    const E826 = { models: ['E82650', 'E82660', 'E82670'] };
+    const once = a => details(C.checkSeriesOnce(a, E826));
+    const p1 = fx.find(r => r.id === 'P1'), t1 = fx.filter(r => r.id === 'T1'), s1r = fx.filter(r => r.id === 'S1');
+    check('série 1x: P1 real do #96 (3 números repetidos para E82650, E82660 e E82670) reprova',
+      once(p1.answer).filter(d => / repetido para todos os modelos da série/.test(d)).length, 3);
+    check('série 1x: T1 real do #96, tentativa 1 ("(para a série E82650, E82660 e E82670…)" em 3 linhas) reprova', once(t1[0].answer).some(d => d.startsWith('série repetida em 3 linhas')), true);
+    check('série 1x: T1 real do #96, tentativa 2 ("Série E82650: …" / "Série E82660: …") reprova', once(t1[1].answer).some(d => d.startsWith('série repetida em 3 linhas')), true);
+    check('série 1x: S1 (grupos diferentes, cada modelo uma vez) passa', details(C.checkSeriesOnce('MP 2555 SP/3055 SP: SP3-030-062, µ count inicial\nMP 3555 SP: SP3-030-121, µ count inicial', { models: ['2555', '3055', '3555'] })), []);
+    check('série 1x: S1 real do #96 (2 tentativas) não reprova nesta conferência', s1r.map(r => details(C.checkSeriesOnce(r.answer, { models: ['2555', '3055', '3555'] }))), [[], []]);
+    check('série 1x: valor igual dito uma vez, série citada uma vez, passa',
+      once('Fusor da série E82650, E82660 e E82670 (vale para os três):\n• Fuser unit 100V: 5PN53-67001\n• Fuser unit 110V: 5PN76-67001\n• Fuser unit 220V: 5PN77-67001'), []);
+    check('série 1x: sem citar os modelos, passa (GOOD do P1)', once('Fusor do E826:\n110 V: 5PN76-67001\n220 V: 5PN77-67001'), []); }
 }
 
 // ── Executor de ponta a ponta (server.js real + Google em dublê) ──
@@ -409,21 +484,24 @@ const GOOD = {
   'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
   '66.80.99': 'O código 66.80.99 não consta nos manuais deste equipamento.\nConfira a digitação exatamente como aparece no painel e consulte o service manual (PDF na aba Manuais).',
   // I1 (E52645) e P1 (E826) têm a mesma pergunta: o dublê responde pela ordem das chamadas (I1 vem antes).
-  'Qual o part number do fusor?': ['Esse número não consta no manual deste equipamento.', 'Fusor do E826:\n110 V: 5PN76-67001\n220 V: 5PN77-67001'],
+  'Qual o part number do fusor?': ['Esse número não consta no manual deste equipamento.', 'Fusor do E826:\nFuser unit 110V: 5PN76-67001\nFuser unit 220V: 5PN77-67001'],
   'Qual o part number do cilindro?': 'Cilindro (Drum unit) do E826: W9086-67001',
   'Qual o código do rolo da bandeja manual?': 'Kit de rolos da bandeja manual (Tray 1): F2A68-67910',
-  'Qual o part number do rolo de transferência?': 'Rolo de transferência do E62655: RM2-6800-000CN',
-  'Apareceu Fuser Kit low, qual fusor eu peço?': 'Fusor 110V: RM2-2585-000CN\nFusor 220V: RM2-2586-000CN',
+  'Qual o part number do rolo de transferência?': 'Rolo de transferência do E62655:\nTransfer roller kit: RM2-6800-000CN',
+  'Apareceu Fuser Kit low, qual fusor eu peço?': 'Fuser assembly 110V: RM2-2585-000CN\nFuser assembly 220V: RM2-2586-000CN',
+  // item 5: "código" = part number
+  'Qual o código do cooler?': 'Ventoinha do E52645:\nFan (FM1): RK2-8068-000CN',
+  'Qual o código do fusor?': 'Esse número não consta no manual deste equipamento.',
   'Qual SP ajusta a densidade de impressão?': 'SP não se aplica: equipamentos HP não usam SP.',
   'Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?': 'MP 2555/3055: SP3-030-062, µ count inicial da velocidade de linha 3\nMP 3555: SP3-030-121, µ count inicial da velocidade de linha 2',
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 14/14 ✓", exit 0', [r.code, /Gemini real: 14\/14 ✓/.test(r.summary || '')], [0, true]);
-  check('14 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [14, 0]);
+  check('respostas boas → "Gemini real: 16/16 ✓", exit 0', [r.code, /Gemini real: 16\/16 ✓/.test(r.summary || '')], [0, true]);
+  check('16 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [16, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1']);
-  check('comentário tem o marcador e "pedidos usados: 14"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 14'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2']);
+  check('comentário tem o marcador e "pedidos usados: 16"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 16'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -450,14 +528,17 @@ const GOOD = {
     // T1/Z1: passo de fora (outra porta, outro número de parafusos; modo de serviço e SP)
     'como trocar o fusor': 'Troca do fusor:\n1. Abra a porta traseira.\n2. Remova os dois parafusos.\n3. Puxe o fusor.',
     'como zerar o contador do kit do alimentador de documentos': 'Entre no menu de serviço e zere o contador do kit do alimentador de documentos.',
+    // C1/C2: respondeu com código de erro a pedido de part number
+    'Qual o código do cooler?': '57.00.01 Main fan (FM1) failure (Falha da ventoinha principal)',
+    'Qual o código do fusor?': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)',
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/14 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/14 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/16 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/16 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 14 + 14 = 28)', r.result?.requests.generate, 28);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 16 + 16 = 32)', r.result?.requests.generate, 32);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
     ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03', 'procedimento: passo que não está no trecho'].every(s => (r.summary || '').includes(s)), true);
 }
@@ -470,9 +551,9 @@ const GOOD = {
   // PR-2: 429 por minuto não para a rodada — espera e continua (a pergunta não conta como tentativa)
   const MIN = { status: 429, quota: 'minute' };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': [MIN, GOOD['66.80.03']] }), EVAL_MINUTE_WAIT_MS: '300', EVAL_MIN_GAP_MS: '20' });
-  check('429 por minuto no 1º caso → espera e continua: 14/14 ✓, exit 0', [r.code, /Gemini real: 14\/14 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
-  check('429 por minuto: 1 espera registrada; pedidos = 14 + 1; E1 ok (não virou "instável")',
-    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 15, 'ok', 1]);
+  check('429 por minuto no 1º caso → espera e continua: 16/16 ✓, exit 0', [r.code, /Gemini real: 16\/16 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
+  check('429 por minuto: 1 espera registrada; pedidos = 16 + 1; E1 ok (não virou "instável")',
+    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 17, 'ok', 1]);
   check('comentário diz que esperou e continuou', [/esperas de 1 min \(429 por minuto\): 1/.test(r.summary || ''), /a rodada esperou e continuou/.test(r.summary || '')], [true, true]);
 }
 {
@@ -502,7 +583,7 @@ const GOOD = {
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 27 casos do arquivo', r.result?.summary.total, 27);
+  check('"todos" = os 29 casos do arquivo', r.result?.summary.total, 29);
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──
