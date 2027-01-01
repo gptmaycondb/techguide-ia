@@ -12,43 +12,81 @@
     "RM2-2585",
     "RM2-2586"
    ],
+   "rolo_pressao": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
+   "correia_fusor": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
+   "pelicula_fusor": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
+   "resistencia_fusor": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
+   "termistor": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
+   "termostato": [
+    "RM2-2585",
+    "RM2-2586"
+   ],
    "rolo_pegador": [
-    "F2A68-67913",
     "F2A68-67914",
-    "F2A68-67910"
+    "RM2-5752",
+    "J8H60-67903",
+    "F2A68-67913"
    ],
    "rolo_alimentacao": [
     "F2A68-67914",
     "RM2-5752",
+    "J8H60-67903",
     "F2A68-67913"
    ],
    "rolo_separador": [
+    "RM2-5745",
     "F2A68-67914",
     "RM2-5752",
-    "F2A68-67910"
+    "J8H60-67903"
    ],
    "kit_rolos": [
-    "F2A68-67913",
+    "RM2-5752",
+    "J8H60-67903",
     "F2A68-67914",
-    "F2A68-67910"
+    "F2A68-67913"
+   ],
+   "rolete": [
+    "RM2-5752",
+    "J8H60-67903",
+    "RM2-5745",
+    "F2A68-67914",
+    "F2A68-67913",
+    "W5U23-67901",
+    "B5L52-67903",
+    "B5L52A"
    ],
    "rolo_transferencia": [
-    "RM2-2039",
-    "F2A68-67910"
+    "F2A68-67910",
+    "RM2-2039"
    ],
    "kit_manutencao": [
-    "B5L52-67903",
-    "W5U23-67901"
+    "W5U23-67901",
+    "B5L52-67903"
    ],
    "bandeja_manual": [
-    "F2A68-67914",
-    "F2A68-67910"
+    "F2A68-67914"
    ],
    "tray_2": [
     "RM2-5690",
-    "RM2-5701",
-    "RM2-5691",
-    "F2A68-67914"
+    "RM2-5758",
+    "RM2-5752",
+    "J8H60-67903",
+    "RM2-5745"
    ],
    "formatadora": [
     "1PV64-60002",
@@ -59,8 +97,7 @@
     "RM2-7952"
    ],
    "fonte_alta": [
-    "RM3-7424",
-    "RM3-7475"
+    "RM3-7424"
    ],
    "laser": [
     "RM2-2891",
@@ -70,21 +107,238 @@
     "B5L47-67018"
    ],
    "adf": [
-    "F2A76-67909",
-    "W5U23-67901",
-    "B5L52-67903"
+    "B5L47-67906",
+    "B5L47-67907",
+    "B5L47-67908",
+    "B5L47-67909"
    ],
    "kit_rolos_adf": [
-    "W5U23-67901"
+    "W5U23-67901",
+    "B5L52-67903",
+    "B5L52A"
    ],
    "toner": [
-    "CF289-67901",
-    "CF289-67902",
-    "CF289-67903",
-    "CF287"
+    "CF289"
    ],
    "grampeador": [
     "B5L46-60102"
+   ],
+   "duplex": [
+    "RM2-5683"
+   ],
+   "fonte_fusor": [
+    "RM2-7948",
+    "RM2-7949"
+   ],
+   "placa_dc": [
+    "RM3-7475"
+   ],
+   "motor_principal": [
+    "RM2-8684",
+    "RM2-9531"
+   ],
+   "acionamento_alimentacao": [
+    "RM2-5715"
+   ],
+   "alimentacao_intermediaria": [
+    "RM2-5666"
+   ],
+   "ventoinha": [
+    "RK2-8068"
+   ],
+   "solenoide": [
+    "RM1-5421"
+   ],
+   "embreagem": [
+    "RM2-8514"
+   ],
+   "engrenagem": [
+    "RM2-5700"
+   ],
+   "microchave": [
+    "RK2-0534",
+    "RM2-5701"
+   ],
+   "chave_liga": [
+    "RM2-8597"
+   ],
+   "sensor": [
+    "RC4-3219"
+   ],
+   "registro": [
+    "RM2-2577"
+   ],
+   "bandeja_saida": [
+    "RC4-4141"
+   ],
+   "alimentador_opcional": [
+    "F2A72-67901",
+    "F2A72A"
+   ],
+   "placa_alimentador": [
+    "RM2-7944"
+   ],
+   "gabinete": [
+    "F2A73A"
+   ],
+   "tampa_direita": [
+    "RC4-4437"
+   ],
+   "tampa_esquerda": [
+    "RM2-5713",
+    "RM2-5727"
+   ],
+   "tampa_superior": [
+    "RM2-5718",
+    "RC4-4147"
+   ],
+   "tampa_formatadora": [
+    "RM2-5717"
+   ],
+   "caixa_formatadora": [
+    "RL2-0895"
+   ],
+   "tampa_hip": [
+    "B5L46-40021"
+   ],
+   "porta_traseira": [
+    "RM2-5711",
+    "RM2-5726"
+   ],
+   "porta_cartucho": [
+    "RM2-5691"
+   ],
+   "dobradica": [
+    "COM39-60064",
+    "COM39-60065",
+    "RC4-3010"
+   ],
+   "haste": [
+    "RC4-4479"
+   ],
+   "eixo": [
+    "RC4-3002"
+   ],
+   "mola": [
+    "RU8-2935"
+   ],
+   "suporte_rolo_transferencia": [
+    "RC4-3133",
+    "RC4-3134"
+   ],
+   "film_bias": [
+    "RM2-5689"
+   ],
+   "cabo_flat": [
+    "RK2-6259",
+    "RK2-6260",
+    "RK2-6261",
+    "RK2-8657",
+    "RK3-0503"
+   ],
+   "cabo_painel": [
+    "5851-5935",
+    "5851-5936",
+    "5851-5938"
+   ],
+   "cabo_grampeador": [
+    "B5L46-60116",
+    "F2A76-60113"
+   ],
+   "cabo_wifi": [
+    "F2A76-60112"
+   ],
+   "cabo_tag": [
+    "RM2-2596"
+   ],
+   "cabo_scanner": [
+    "F2A76-50004"
+   ],
+   "scanner": [
+    "F2A76-67909",
+    "F2A76-67914"
+   ],
+   "placa_scanner": [
+    "B5L47-67901",
+    "B5L47-67903"
+   ],
+   "fundo_branco": [
+    "5851-6570"
+   ],
+   "grampos": [
+    "Q7432"
+   ],
+   "tampa_grampeador": [
+    "F2A76-40003",
+    "F2A76-40004",
+    "F2A76-40005"
+   ],
+   "plaqueta": [
+    "1PS54-40001",
+    "1PS55-40001"
+   ],
+   "hdd": [
+    "B5L29",
+    "5EH03A",
+    "5851-6712"
+   ],
+   "emmc": [
+    "5851-6587",
+    "5851-6436"
+   ],
+   "memoria": [
+    "RM2-7955",
+    "E5K48",
+    "E5K49",
+    "2NR09",
+    "5851-6581"
+   ],
+   "wireless": [
+    "1150-7968",
+    "J8031A"
+   ],
+   "nfc": [
+    "J8030-61001",
+    "3JN69A"
+   ],
+   "fax": [
+    "2EH31"
+   ],
+   "tpm": [
+    "F5S62A"
+   ],
+   "usb_interno": [
+    "B5L28A"
+   ],
+   "fih": [
+    "B5L31"
+   ],
+   "leitor_cartao": [
+    "X3D03A",
+    "4QL32A"
+   ],
+   "kit_acessibilidade": [
+    "2TD64A"
+   ],
+   "teclado": [
+    "B5L47-67019",
+    "B5L47-67020"
+   ],
+   "sobreposicao_teclado": [
+    "5851-6019",
+    "5851-6020",
+    "5851-6021",
+    "5851-6022",
+    "5851-6023",
+    "5851-6024",
+    "A7W12A",
+    "A7W14A"
+   ],
+   "tampa_teclado": [
+    "B5L46-40002"
+   ],
+   "moldura_painel": [
+    "B5L46-60117"
    ]
   },
   "mfpe62655": {
@@ -257,7 +511,8 @@
     "correia_fusor": "fuser belt",
     "rolo_pressao": "pressure roller",
     "duplex": "duplex",
-    "finalizador": "finisher"
+    "finalizador": "finisher",
+    "bucha": "bushing|bearing|bucha|rolamento"
    }
   },
   "ricoh": {

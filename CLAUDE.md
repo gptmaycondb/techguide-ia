@@ -132,8 +132,8 @@ src/
   data.js           ← manuais, AI_PROVIDERS (lista de provedores), API_URL, DEFAULT_PROVIDER
   search.js         ← searchManual(), searchManualForChat() (busca do chat, com peças), searchErrorCode(),
                        hasRelevantContent(), MANUAL_INDEX_MAP
-  partTerms.js      ← dicionário de peças POR MARCA (fonte única: app, site, avaliador); ver AGENTS.md
-                       → "Busca de peças e dicionário"
+  partTerms.js      ← dicionário de peças POR MARCA (fonte única: app, site, avaliador; HP com o levantamento
+                       completo do E52645, grupos "proposto"); ver AGENTS.md → "Busca de peças e dicionário"
   partPattern.js    ← padrão de part number GERADO por scripts/build_part_models.mjs (não editar)
   semanticCache.js  ← SEMANTIC_ENABLED = false (semântica no aparelho desligada) + apagar o modelo baixado
   ChatScreen.js     ← fluxo de chat; monta contexto e chama API (usa ScrollView, não FlatList)
