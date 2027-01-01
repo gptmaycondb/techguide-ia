@@ -301,5 +301,282 @@
    "painel": "(remove|removal)[^.]{0,80}control panel|control panel[^.]{0,80}(remove|removal)",
    "laser": "(remove|removal)[^.]{0,80}laser|laser[^.]{0,80}(remove|removal)"
   }
+ },
+ "procedimento_pecas": {
+  "_sobre": "PR-1b: 'como trocar o X' com as formas do verbo. Alvo = frase do título/passo de remoção da peça (texto dobrado: minúsculas, sem acento), conferida a olho nos service manuals; conta se aparece em algum dos trechos enviados à IA (já cortados em 2400 caracteres).",
+  "verbos": [
+   "como trocar o {t}",
+   "como substituir o {t}",
+   "como remover o {t}",
+   "como retirar o {t}",
+   "como tirar o {t}",
+   "como instalar o {t}",
+   "troca do {t}",
+   "passo a passo para trocar o {t}",
+   "how to replace the {t}"
+  ],
+  "termos": {
+   "fusor": [
+    "fusor",
+    "fuser"
+   ],
+   "cilindro": [
+    "cilindro"
+   ],
+   "revelador": [
+    "revelador"
+   ],
+   "rolo_pegador": [
+    "rolo pegador"
+   ],
+   "rolo_alimentacao": [
+    "rolo de alimentação"
+   ],
+   "rolo_separador": [
+    "rolo separador"
+   ],
+   "kit_rolos": [
+    "kit de rolos"
+   ],
+   "rolo_transferencia": [
+    "rolo de transferência"
+   ],
+   "correia_transferencia": [
+    "correia de transferência"
+   ],
+   "formatadora": [
+    "placa formatadora"
+   ],
+   "fonte": [
+    "fonte"
+   ],
+   "fonte_alta": [
+    "fonte de alta tensão"
+   ],
+   "laser": [
+    "unidade laser"
+   ],
+   "painel": [
+    "painel de controle"
+   ],
+   "adf": [
+    "alimentador de documentos"
+   ],
+   "toner": [
+    "toner"
+   ],
+   "kit_rolos_adf": [
+    "kit de rolos do ADF"
+   ]
+  },
+  "alvos": {
+   "mfpe52645": {
+    "fusor": [
+     "removal and replacement: fuser"
+    ],
+    "rolo_transferencia": [
+     "removal and replacement: transfer roller",
+     "2. remove the transfer roller"
+    ],
+    "formatadora": [
+     "removal and replacement: formatter",
+     "6. remove the formatter"
+    ],
+    "fonte": [
+     "removal and replacement: low-voltage power supply",
+     "0. remove the lvps",
+     "7. remove the lvps"
+    ],
+    "fonte_alta": [
+     "removal and replacement: high-voltage power supply"
+    ],
+    "laser": [
+     "removal and replacement: laser/scanner assembly"
+    ],
+    "painel": [
+     "removal and replacement: control panel",
+     "1. remove the control panel",
+     "2. remove the control panel",
+     "4. remove the control panel"
+    ],
+    "adf": [
+     "removal and replacement: document feeder",
+     "4. remove the document feeder",
+     "2. remove the document feeder",
+     "4. install the document feeder"
+    ],
+    "toner": [
+     "1. remove the toner cartridge",
+     "4. remove the toner cartridge",
+     "5. install the toner cartridge"
+    ],
+    "kit_rolos_adf": [
+     "removal and replacement: document feeder rollers"
+    ]
+   },
+   "mfpe62655": {
+    "fusor": [
+     "6. remove the fuser",
+     "3. remove the fuser",
+     "removal and replacement: fuser",
+     "1. remove the fuser",
+     "3. install the fuser",
+     "9. remove the fuser",
+     "2. remove the fuser"
+    ],
+    "rolo_pegador": [
+     "steps to remove the tray 1 pickup roller",
+     "steps to install the tray 1 pickup roller",
+     "removal and replacement: tray 1 pickup roller",
+     "3. install the tray 1 pickup roller",
+     "1. remove the pickup roller",
+     "2. remove the pickup roller",
+     "steps to remove the pickup roller",
+     "1. remove the tray 1 pickup roller"
+    ],
+    "rolo_separador": [
+     "steps to remove the tray 1 separation roller",
+     "removal and replacement: tray 1 separation roller",
+     "3. install the tray 1 separation roller",
+     "1. remove the separation roller",
+     "steps to remove the separation roller"
+    ],
+    "rolo_transferencia": [
+     "removal and replacement: secondary transfer roller",
+     "remove the secondary transfer roller:",
+     "3. install the secondary transfer roller"
+    ],
+    "formatadora": [
+     "removal and replacement: formatter pca",
+     "2. remove the formatter pca"
+    ],
+    "fonte": [
+     "removal and replacement: low-voltage power supply",
+     "9. remove the low-voltage power supply",
+     "0. remove the low-voltage power supply",
+     "3. remove the low-voltage power supply",
+     "8. remove the low-voltage power supply"
+    ],
+    "fonte_alta": [
+     "removal and replacement: high-voltage power supply",
+     "8. remove the high-voltage power supply",
+     "2. remove the high-voltage power supply"
+    ],
+    "laser": [
+     "removal and replacement: laser scanner assembly",
+     "1. remove the laser scanner assembly",
+     "6. remove the laser scanner assembly"
+    ],
+    "painel": [
+     "removal and replacement: control panel",
+     "3. install the control panel",
+     "6. remove the control panel",
+     "1. remove the control panel",
+     "2. remove the control panel",
+     "4. remove the control panel",
+     "3. remove the control panel",
+     "5. remove the control panel"
+    ],
+    "adf": [
+     "removal and replacement: document feeder",
+     "1. remove the document feeder",
+     "3. install the document feeder"
+    ],
+    "kit_rolos_adf": [
+     "removal and replacement: document feeder rollers",
+     "1. remove the document feeder rollers",
+     "3. install the document feeder rollers"
+    ]
+   },
+   "hp_e826": {
+    "fusor": [
+     "1. remove the fuser assembly",
+     "removal and replacement: fuser unit",
+     "4. remove the fuser",
+     "removal and replacement: fuser"
+    ],
+    "cilindro": [
+     "removal and replacement: drum unit"
+    ],
+    "rolo_separador": [
+     "5. remove the separation roller"
+    ],
+    "kit_rolos": [
+     "removal and replacement: tray 1 roller kit",
+     "1. remove the tray 1 roller kit",
+     "removal and replacement: tray 2, 3 roller kit",
+     "2. remove the tray 2/3 roller kit"
+    ],
+    "correia_transferencia": [
+     "removal and replacement: paper transfer belt",
+     "3. remove the paper transfer belt"
+    ],
+    "formatadora": [
+     "removal and replacement: formatter",
+     "procedure to remove and replace the formatter"
+    ],
+    "fonte": [
+     "removal and replacement: low-voltage power supply"
+    ],
+    "fonte_alta": [
+     "removal and replacement: high-voltage power supply"
+    ],
+    "laser": [
+     "0. remove the lsu",
+     "removal and replacement: laser scanner unit",
+     "3. remove the lsu"
+    ],
+    "painel": [
+     "removal and replacement: control panel",
+     "2. remove the control panel"
+    ],
+    "adf": [
+     "removal and replacement: adf",
+     "2. remove the document feeder",
+     "3. remove the document feeder",
+     "procedure to remove and replace the document feeder",
+     "4. remove the document feeder",
+     "1. remove the document feeder",
+     "5. remove the document feeder"
+    ],
+    "toner": [
+     "1. remove the toner cartridge",
+     "8. remove the toner cartridge",
+     "removal and replacement: toner cartridge"
+    ]
+   }
+  }
+ },
+ "zerar_contador": {
+  "_sobre": "PR-1b: zerar = resetar = redefinir = reset (contador). Alvo = frase do reset do contador (menu Reset Supplies, 'reset the firmware counter', 'Counter reset after LLC replacement'), conferida a olho.",
+  "perguntas": [
+   "como zerar o contador do kit de manutenção",
+   "como zerar o contador do fusor",
+   "troquei o fusor, como zerar o contador?",
+   "como resetar o contador do kit de rolos",
+   "zerar contador do kit do alimentador de documentos",
+   "como redefinir o contador de suprimentos",
+   "how to reset the maintenance kit counter",
+   "como zerar o contador depois de trocar o rolo pegador",
+   "como faço para zerar o contador do fusor depois da troca"
+  ],
+  "alvos": {
+   "mfpe52645": [
+    "reset the firmware counter",
+    "reset the new document feeder kit firmware counter",
+    "reset supplies document feeder kit (m527"
+   ],
+   "mfpe62655": [
+    "reset the firmware counter (resets to zero)",
+    "select it from the list and then select reset",
+    "touch reset supplies. c. touch document feeder kit",
+    "maintenance kit (mfp) reset after replacing a supply kit"
+   ],
+   "hp_e826": [
+    "counter reset after llc replacement",
+    "use this menu to reset the supplies counters",
+    "reset supplies document feeder kit after replacing a supply kit"
+   ]
+  }
  }
 }

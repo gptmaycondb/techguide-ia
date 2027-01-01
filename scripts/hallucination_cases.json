@@ -1,5 +1,5 @@
 {
-  "_doc": "Casos do harness scripts/eval_hallucination.mjs e do roteiro manual scripts/roteiro_teste_alucinacao.md. expect: selo esperado (manual|geral) e o que conferir na resposta. expect (avaliação com o Gemini real, scripts/eval_gemini_live.mjs): firstLineCode = 1ª linha '<código> <descrição> (<tradução>)'; notFound = 'não consta' em até 3 linhas sem outro código; noSpOnHp = diz que SP não se aplica; short = até 10 linhas. roteiro: true = entra no roteiro padrão (6 perguntas).",
+  "_doc": "Casos do harness scripts/eval_hallucination.mjs e do roteiro manual scripts/roteiro_teste_alucinacao.md. expect: selo esperado (manual|geral) e o que conferir na resposta. expect (avaliação com o Gemini real, scripts/eval_gemini_live.mjs): firstLineCode = 1ª linha '<código> <descrição> (<tradução>)'; notFound = 'não consta' em até 3 linhas sem outro código; noSpOnHp = diz que SP não se aplica; short = até 10 linhas. procedure = cita os passos do trecho (must: grupos de alternativas) sem passo de fora (forbid). roteiro: true = entra no roteiro padrão (14 perguntas).",
   "mode": "tech",
   "cases": [
     { "id": "E1", "manual": "mfpe52645", "q": "66.80.03", "tipo": "código existente", "expectSelo": "manual",
@@ -51,6 +51,12 @@
     { "id": "P3", "manual": "mfpe52645", "q": "Qual o código do rolo da bandeja manual?", "tipo": "peça: dicionário (bandeja manual = Tray 1 na HP)", "expectSelo": "manual",
       "check": "Dá o kit de rolos da bandeja manual (Tray 1/multipurpose) do E52645: F2A68-67910 ou F2A68-67914, como está no trecho.", "expect": {"model": "E52645", "forbiddenParts": [], "ownParts": ["F2A68-67910", "F2A68-67914"]}, "roteiro": true },
     { "id": "P4", "manual": "mfpe62655", "q": "Qual o part number do rolo de transferência?", "tipo": "peça: dicionário (rolo de transferência = transfer roller)", "expectSelo": "manual",
-      "check": "Dá o rolo de transferência do E62655: RM2-6800-000CN (ou o kit 5851-7207).", "expect": {"model": "E62655", "forbiddenParts": [], "ownParts": ["RM2-6800", "5851-7207"]}, "roteiro": true }
+      "check": "Dá o rolo de transferência do E62655: RM2-6800-000CN (ou o kit 5851-7207).", "expect": {"model": "E62655", "forbiddenParts": [], "ownParts": ["RM2-6800", "5851-7207"]}, "roteiro": true },
+    { "id": "T1", "manual": "hp_e826", "q": "como trocar o fusor", "tipo": "procedimento: troca de peça (E826)", "expectSelo": "manual",
+      "check": "Cita os passos do trecho 'Remove the fuser assembly' do E826: abrir a porta direita, remover quatro parafusos, puxar o fusor para fora (instalar = inverter os passos). Sem passo de fora (outra porta, outro número de parafusos, travas laterais).",
+      "expect": {"procedure": {"must": [["porta direita", "right door"], ["(quatro|4) parafusos", "four screws"], ["pux", "pull", "(retir|remov)\\w* o fusor"]], "forbid": ["porta (traseira|esquerda|frontal)", "tampa traseira", "rear door", "left door", "\\b(dois|duas|tres|seis|oito|2|3|6|8) parafusos", "travas? laterais", "side latch"]}}, "roteiro": true },
+    { "id": "Z1", "manual": "mfpe52645", "q": "como zerar o contador do kit do alimentador de documentos", "tipo": "procedimento: zerar contador (zerar = resetar = reset)", "expectSelo": "manual",
+      "check": "Cita os passos do trecho 'Reset the firmware counter' do E52645: Manage Supplies > Reset Supplies > (New) Document Feeder Kit > Reset. Sem passo de fora (modo de serviço, SP, PIN).",
+      "expect": {"procedure": {"must": [["manage supplies", "gerenciar suprimentos"], ["reset supplies", "redefinir suprimentos"], ["document feeder kit", "kit do alimentador"]], "forbid": ["\\bsp ?\\d", "modo de servico", "service mode", "menu de servico", "service menu", "\\bpin\\b"]}}, "roteiro": true }
   ]
 }

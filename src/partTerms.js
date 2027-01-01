@@ -29,7 +29,7 @@ const HP = [
   { id: 'laser', terms: ['unidade laser', 'scanner laser', 'laser', 'laser scanner', 'laser/scanner assembly', 'lsu'] },
   { id: 'painel', terms: ['painel', 'painel de controle', 'control panel'] },
   { id: 'adf', terms: ['alimentador de documentos', 'adf', 'document feeder'] },
-  { id: 'kit_rolos_adf', terms: ['kit de rolos do adf', 'adf roller kit'] },
+  { id: 'kit_rolos_adf', terms: ['kit de rolos do adf', 'adf roller kit'], proposed: ['rolos do adf', 'document feeder rollers', 'document feeder roller kit'] },
   { id: 'toner', terms: ['toner', 'cartucho de toner', 'toner cartridge'] },
   // achados nos manuais, para o Maycon conferir
   { id: 'duplex', terms: ['duplex', 'unidade duplex', 'duplex unit', 'duplexer'], status: 'proposto' },
@@ -89,7 +89,8 @@ export const termRegex = (t, flags = '') => new RegExp(`(^|[^a-z0-9])(${escapeRx
 
 // Grupos da marca citados na pergunta. O termo mais longo ganha ("fonte de alta tensão" é só a HVPS,
 // não a "fonte"; "drum unit" não é o "drum"). Depois entram os grupos de "also". Marca desconhecida → [].
-export function partGroupsIn(text, brand) {
+// Ocorrências dos termos na pergunta (texto normalizado), sem sobreposição; o termo mais longo ganha.
+function partHits(text, brand) {
   const groups = PART_GROUPS[brand];
   if (!groups) return [];
   const t = normalizeText(text);
@@ -103,12 +104,16 @@ export function partGroupsIn(text, brand) {
     }
   }
   hits.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
-  const taken = [], found = [];
-  for (const h of hits) {
-    if (taken.some(x => h.start < x.end && x.start < h.end)) continue;
-    taken.push(h);
-    if (!found.includes(h.g)) found.push(h.g);
-  }
+  const taken = [];
+  for (const h of hits) if (!taken.some(x => h.start < x.end && x.start < h.end)) taken.push(h);
+  return taken;
+}
+
+export function partGroupsIn(text, brand) {
+  const groups = PART_GROUPS[brand];
+  if (!groups) return [];
+  const found = [];
+  for (const h of partHits(text, brand)) if (!found.includes(h.g)) found.push(h.g);
   for (const g of [...found]) for (const id of g.also || []) {
     const extra = groups.find(x => x.id === id);
     if (extra && !found.includes(extra)) found.push(extra);
@@ -129,10 +134,143 @@ export function asksPartNumber(text) {
     || /\bqual (o |a )?[a-z ]{2,30}? (eu )?(peco|pedir|compro|comprar|encomendo)\b/.test(t);
 }
 
-// A pergunta pede um procedimento ("como trocar o fusor")? Aí a busca não mexe na ordem.
-export function asksProcedure(text) {
+// ── Procedimento (PR-1b) ─────────────────────────────────────────────────────
+// Tipo de procedimento pedido, pelas formas do verbo (PT e EN). "zerar/resetar" só conta como zerar contador
+// com contador/kit/suprimento ou peça do dicionário na pergunta ("reset" sozinho é reiniciar).
+const PROC_KINDS = [
+  { id: 'reset', rx: /\b(zer(ar|o|a|ei|ou|ando|ado)|reset(ar|ei|o|e|a|ando|ado)?|redefin(ir|o|a|i|indo))\b/ },
+  { id: 'clean', rx: /\b(limp(ar|o|a|e|ei|ou|ando|eza)|clean(ing)?)\b/ },
+  { id: 'adjust', rx: /\b(ajust(ar|o|a|e|ei|ou|ando|ado)|adjust(ment|ing)?)\b/ },
+  { id: 'replace', rx: /\b(troc(ar|a|o|ando|ou|ado|ada|as)|troqu(ei|e|em|es)|substitu(ir|i|o|a|indo|iu|icao|ido|ida)|remov(er|o|a|e|endo|eu|i|ido|ida|al|ing)|retir(ar|o|a|e|ando|ou|ei|ada|ado)|tir(ar|o|a|e|ando|ei|ou)|desmont(ar|o|a|e|agem)|remont(ar|o|a|e|agem)|mont(ar|o|e|agem)|instal(ar|o|a|e|ando|acao|ei|ou)|coloc(ar|o|a|ando|ou)|coloqu(ei|e|em)|replac(e|ing|ement)|remove|install(ation|ing)?|reinstall|reassembl(e|y)|disassembl(e|y)|procedimento|passo a passo)\b/ },
+];
+const RESET_CONTEXT = /\b(contador|contadores|counter|counters|kit|suprimento|suprimentos|supplies|supply|pm)\b/;
+
+export function procedureKind(text, brand) {
   const t = normalizeText(text);
-  return /\b(trocar|troca|substituir|substituicao|remover|remocao|retirar|tirar|instalar|instalacao|desmontar|montar|limpar|limpeza|ajustar|ajuste|procedimento|passo a passo|replace|replacement|remove|removal|install)\b/.test(t);
+  for (const k of PROC_KINDS) {
+    if (!k.rx.test(t)) continue;
+    if (k.id === 'reset' && !RESET_CONTEXT.test(t) && !partGroupsIn(text, brand || 'hp').length) continue;
+    return k.id;
+  }
+  return null;
+}
+
+// O verbo do procedimento pega a peça do dicionário? Entre o verbo e a peça só artigo/preposição ("trocar o rolo
+// pegador", "tirar a unidade de fusão"), ou a peça vem antes ("o fusor, como eu troco?"). "trocar o idioma do painel"
+// e "tirar o papel preso do fusor" não: o objeto do verbo é outra coisa. Verbo SEM objeto (fim da frase, "?",
+// "isso", "ele/ela") + peça em outra parte da pergunta também vale: "o fusor está fazendo barulho, como trocar?".
+const GLUE_AFTER = new Set(['o', 'a', 'os', 'as', 'um', 'uma', 'do', 'da', 'dos', 'das', 'de', 'no', 'na', 'meu', 'minha', 'esse', 'essa', 'este', 'esta',
+  'novo', 'nova', 'the', 'an', 'of', 'new']);
+const GLUE_BEFORE = new Set(['como', 'eu', 'faco', 'para', 'pra', 'posso', 'devo', 'se', 'que', 'e', 'o', 'a', 'how', 'to', 'do', 'i']);
+const NO_OBJECT = new Set(['isso', 'isto', 'ele', 'ela', 'eles', 'elas', 'lo', 'la', 'los', 'las', 'it', 'them', 'agora', 'entao', 'ai']);
+export function procedureOnPart(text, brand) {
+  const t = normalizeText(text);
+  const k = PROC_KINDS.find(x => x.rx.test(t));
+  if (!k) return false;
+  const verbs = [...t.matchAll(new RegExp(k.rx.source, 'g'))].map(m => ({ start: m.index, end: m.index + m[0].length }));
+  const gap = (a, b, glue) => (t.slice(a, b).match(/[a-z0-9]+/g) || []).every(w => glue.has(w));
+  const hits = partHits(text, brand);
+  if (!hits.length) return false;
+  const objectless = v => (t.slice(v.end).split(/[.?!,;:]/)[0].match(/[a-z0-9]+/g) || []).every(w => NO_OBJECT.has(w));
+  if (verbs.some(objectless)) return true;
+  return hits.some(h => verbs.some(v =>
+    (v.end <= h.start && gap(v.end, h.start, GLUE_AFTER)) || (h.end <= v.start && t.slice(h.end, v.start).split(/\s+/).length <= 6 && gap(h.end, v.start, GLUE_BEFORE))));
+}
+
+// Verbo só no passado ("Troquei a PCDU. Em qual SP…", "já troquei o fusor e continua"): a troca já foi feita e a
+// pergunta é outra coisa; a busca de troca/limpeza/ajuste não entra (zerar contador entra: "troquei o fusor, como zerar").
+const PROC_PAST = /\b(troquei|trocou|trocamos|trocaram|substituiu|substituimos|substituiram|coloquei|colocou|instalei|instalou|retirei|retirou|removi|removeu|tirei|tirou|montei|remontei|desmontei|limpei|limpou|ajustei|ajustou|replaced|removed|installed|cleaned|adjusted)\b/;
+export function procedureDone(text) {
+  const t = normalizeText(text);
+  if (!PROC_PAST.test(t)) return false;
+  const rest = t.replace(new RegExp(PROC_PAST.source, 'g'), ' ');
+  return !PROC_KINDS.some(k => k.id !== 'reset' && k.rx.test(rest));
+}
+
+// A pergunta pede um procedimento ("como trocar o fusor")?
+export function asksProcedure(text) {
+  return procedureKind(text) !== null;
+}
+
+// Texto dobrado (minúsculas, sem acento) de um trecho, para a busca de procedimento.
+export function foldText(text) {
+  return String(text == null ? '' : text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ');
+}
+
+const PROC_VERBS = {
+  replace: 'remove|removing|removal and replacement:|remove and replace|replace|replacing|install|reinstall|substituir|substitua|substituicao d[oa]|trocar|troque|troca d[oa]|remover|remova|retire|retirar|instalar|instale',
+  clean: 'clean|cleaning|limpar|limpe|limpeza d[oa]',
+  adjust: 'adjust|adjustment of|ajustar|ajuste|ajuste d[oa]',
+};
+const PROC_FILLER = '(?:(?:the|a|an|new|o|os|as|um|uma|novo|nova|secondary|primary|tray\\s+\\d(?:\\s*[,/-]\\s*\\d)*)\\s+)*';
+// Frases de zerar contador. "Reset Supplies Level" é outra função (alertas de suprimento, MPS): sai antes.
+const RESET_STRONG = [
+  /\breset supplies\b/, /\breset(?:ting)? (?:the )?(?:\w+ ){0,3}counters?\b/, /\b(?:select|touch|click|press)(?: the)? reset\b/,
+  /\bresets? to zero\b/, /\bcounter reset after\b/, /\bnew unit set\b/, /\bpm counter\b/, /\bredefinir suprimentos\b/,
+  /\b(?:zerar|redefinir) o contador\b/,
+];
+const RESET_WEAK = /\bcounters? reset\b/;
+const STEPS_RX = /(?:^|\s)\d{1,2}\.\s+[a-z]{3,}/g;
+const procCache = new Map();
+
+// Pontos de um trecho (texto dobrado) para o procedimento pedido. Troca/limpeza/ajuste: o verbo colado ao
+// nome da peça ("Remove the fuser", "Removal and replacement: Fuser", "substituir o cartucho"), sem subpeça
+// ("Remove the fuser out sensor" não conta) e sem linha de sumário ("....."); +1 se o trecho tem passos
+// numerados. Vale a melhor ocorrência (título "Removal and replacement:" ou "steps to remove" = 5, passo
+// "3. Remove the fuser" = 3), +1 por ocorrência extra (até 2) — trecho de desatolamento que repete o verbo
+// não passa o procedimento da peça. Zerar contador: 3 + 2 por frase forte distinta (menu "Reset Supplies", botão
+// Reset, "reset the … counter"; até 4); só "counter reset" (linha de tabela) = 1; +3 se cita a peça; +1 pelos passos.
+export function procedureScore(fold, kind, terms) {
+  if (!fold) return 0;
+  const steps = (fold.match(STEPS_RX) || []).length >= 2 ? 1 : 0;
+  if (kind === 'reset') {
+    const f = fold.replace(/\breset supplies level\b/g, ' ');
+    const strong = RESET_STRONG.filter(rx => rx.test(f)).length;
+    if (!strong && !RESET_WEAK.test(f)) return 0;
+    const part = terms.some(t => f.includes(normalizeText(t))) ? 3 : 0;
+    return (strong ? 3 + 2 * Math.min(strong, 4) : 1) + part + steps;
+  }
+  const verbs = PROC_VERBS[kind];
+  if (!verbs || !terms.length) return 0;
+  let best = 0, hits = 0;
+  for (const term of terms) {
+    const first = normalizeText(term).split(' ')[0];
+    if (!first || !fold.includes(first)) continue;
+    const key = kind + '|' + term;
+    if (!procCache.has(key)) {
+      const body = normalizeText(term).split(' ').map(escapeRx).join('\\s+');
+      procCache.set(key, new RegExp(`\\b(${verbs})\\s+${PROC_FILLER}(${body}s?)(?=$|[^a-z0-9])`, 'g'));
+      // Ricoh: título de seção numerado ("4.13.1 fusing unit") ou nome da peça seguido do passo 1 ("Fusing Unit 1. Remove").
+      if (kind === 'replace') procCache.set(key + '|h', new RegExp(`(?:\\b\\d\\.\\d{1,2}\\.\\d{1,2}\\s+(?:paper\\s+|image\\s+)?(${body}s?)(?=\\s)(?!\\s*\\.{3})|\\b(${body}s?)\\s+(?:\\[[a-z]\\]\\s+)?1\\.\\s+[a-z])`, 'g'));
+    }
+    const rx = procCache.get(key);
+    rx.lastIndex = 0;
+    let h;
+    while ((h = rx.exec(fold))) {
+      const end = h.index + h[0].length;
+      const next = fold.slice(end, end + 40);
+      if (/\.{5,}/.test(next)) continue;
+      if (/\b(not|nao|never|nunca)\s+$/.test(fold.slice(Math.max(0, h.index - 12), h.index))) continue;
+      const after = next.split(/[^a-z0-9]+/).filter(Boolean).slice(0, 2);
+      const sub = after.find(w => SUBPART_AFTER.test(w) && !terms.some(x => normalizeText(x).split(' ').includes(w)));
+      if (/^\s*(,|and\b)/.test(next) || sub) continue;
+      const intro = /removal and replacement:|remove and replace/.test(h[1]) || /(steps|procedure) to $/.test(fold.slice(Math.max(0, h.index - 14), h.index));
+      best = Math.max(best, intro ? 5 : 3);
+      hits++;
+    }
+    const hx = procCache.get(key + '|h');
+    if (hx) {
+      hx.lastIndex = 0;
+      while ((h = hx.exec(fold))) {
+        const end = h.index + h[0].length;
+        const after = fold.slice(end, end + 30).split(/[^a-z0-9]+/).filter(Boolean)[0];
+        if (h[1] && after && SUBPART_AFTER.test(after) && !terms.some(x => normalizeText(x).split(' ').includes(after))) continue;
+        best = Math.max(best, 5);
+        hits++;
+      }
+    }
+  }
+  return best ? best + Math.min(hits - 1, 2) + steps : 0;
 }
 
 // Tensão pedida (110/220 V…), para preferir a linha certa da tabela.
@@ -180,6 +318,9 @@ function looseTermRegex(term) {
   rx.lastIndex = 0;
   return rx;
 }
+
+// Palavra logo depois do nome da peça que indica outra peça ("Remove the fuser out sensor", "developer suction duct").
+const SUBPART_AFTER = /^(dispense|dispenser|out|gap|exit|sensor|motor|fan|cable|harness|cover|gear|drive|solenoid|clutch|switch|guide|holder|bracket|power|connector|door|frame|hinge|base|lock|duct|thermistor|case|suction|fdb|color|powder|crum|shutter|interface|\d*pin)$/;
 
 // Pontos de um trecho para a peça. Cada vez que o nome da peça aparece, ele é ligado ao part number
 // MAIS PRÓXIMO (antes ou depois, até 60 caracteres): é a linha da tabela. Pegador, alimentação e
