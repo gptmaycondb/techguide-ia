@@ -1,0 +1,13 @@
+{
+ "_doc": "Respostas reais do Gemini (gemini-2.5-flash) ao T1 (E826 'como trocar o fusor') na 1ª rodada do PR #94 (run 53089774262, tentativa 1). As 2 reprovaram só no português por falso positivo: 'Remoção do conjunto do fusor:' ('do' contava como inglês) e '1. Descarte a peça defeituosa (a HP recomenda o descarte responsável).' (parêntese em português lido como tradução). Corrigido no PR-2.",
+ "respostas": [
+  {
+   "tentativa": 1,
+   "answer": "Ferramentas necessárias:\n• Chave de fenda JIS nº 2 com ponta magnética\n• Pinça\n\nPeças e Part Numbers:\n• Fuser unit 100V: 5PN53-67001\n• Fuser unit 110V: 5PN76-67001\n• Fuser unit 220V: 5PN77-67001\n\nRemoção do conjunto do fusor:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor diretamente para fora da impressora para removê-lo.\n\nDesempacotamento do conjunto de substituição:\n1. Descarte a peça defeitu Cuidado: Algumas peças são sensíveis a descargas eletrostáticas. Sempre realize o trabalho de serviço em uma estação de trabalho ou tapete protegido contra ESD. Certifique-se de que todos os materiais de embalagem sejam removidos da peça de substituição antes da instalação.\n2. Desempacote a peça de substituição da embalagem.\n3. Para instalar um conjunto, inverta as etapas de remoção.\n\nApós o serviço:\nLigue a impressora conectando o cabo de alimentação e usando o botão liga/desliga. Imprima páginas para garantir que a impressora está funcionando corretamente."
+  },
+  {
+   "tentativa": 2,
+   "answer": "Ferramentas necessárias:\n• #2 JIS screwdriver with a magnetic tip\n• Tweezers\n\nApós o serviço:\n• Conecte o cabo de alimentação.\n• Use o interruptor liga/desliga para ligar o equipamento.\n\nTeste pós-serviço:\nImprima todas as páginas necessárias para garantir que a impressora esteja funcionando corretamente.\n\nPassos para remoção do fusor:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor diretamente para fora da impressora para removê-lo.\n\nPassos para desembalar o conjunto de reposição:\n1. Descarte a peça defeituosa (a HP recomenda o descarte responsável).\n2. Desembale a peça de reposição da embalagem. Certifique-se de que todos os materiais de envio (por exemplo, fita de envio) sejam removidos da peça de reposição antes da instalação.\n3. Para instalar um conjunto, inverta as etapas de remoção.\n\nPart numbers das unidades de fusor:\n• 5PN53-67001 Fuser unit 100V\n• 5PN76-67001 Fuser unit 110V\n• 5PN77-67001 Fuser unit 220V\n\n(Complemento) Lembre-se de desligar a impressora e aguardar o fusor esfriar totalmente antes de iniciar a substituição para evitar queimaduras."
+  }
+ ]
+}

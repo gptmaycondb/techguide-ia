@@ -58,6 +58,19 @@ console.log('[português] calibrado com as respostas reais do SC672-11 (15/12)')
   check('"Check the fuser and replace it." (sem parêntese) reprova', details(C.checkPortuguese('x\nCheck the fuser and replace it.')), ['frase em inglês']);
   check('português dentro de parêntese no meio não salva frase em inglês', details(C.checkPortuguese('x\nCheck the fuser and replace it (consulte o manual) now.')), ['frase em inglês']);
   check('limiar = 2 marcadores ("Turn power OFF/ON." reprova)', details(C.checkPortuguese('x\nTurn power OFF/ON.')), ['frase em inglês']);
+  // PR-2 (decisão 1 do #94): "do" é português comum; parêntese depois de texto em português não é tradução
+  check('PR-2: "Remoção do conjunto do fusor:" (com acento) passa', C.checkPortuguese('x\nRemoção do conjunto do fusor:'), []);
+  check('PR-2: "Remova o conjunto do fusor" (sem acento) passa', C.checkPortuguese('x\nRemova o conjunto do fusor'), []);
+  check('PR-2: "Remova conjunto do fusor" (sem palavra-ferramenta nem acento) passa', C.checkPortuguese('x\nRemova conjunto do fusor'), []);
+  check('PR-2: "1. Descarte a peça defeituosa (a HP recomenda o descarte responsável)." passa',
+    C.checkPortuguese('x\n1. Descarte a peça defeituosa (a HP recomenda o descarte responsável).'), []);
+  check('PR-2: "Do not touch the roller." continua reprovando ("not" e "the")', details(C.checkPortuguese('x\nDo not touch the roller.')), ['frase em inglês']);
+  check('PR-2: "Controller stalled (Controlador travado)" continua "inglês (tradução)"', details(C.checkPortuguese('x\nController stalled (Controlador travado)')), ['inglês (tradução)']);
+  check('PR-2: "Remove the fuser (Remova o fusor)" continua reprovando', details(C.checkPortuguese('x\nRemove the fuser (Remova o fusor)')).length > 0, true);
+  check('PR-2: anotação de série copiada ("[valor de outro modelo]", "[não é deste equipamento]") não é tradução',
+    C.checkPortuguese('x\nMP 5055/6055: [valor de outro modelo]\nO MP 4055 SP [não é deste equipamento] tem outro valor.'), []);
+  { const t1 = JSON.parse(read('scripts/eval/fixtures/gemini_pr94_t1_rodada1.json')).respostas;
+    check('fixture real (PR #94 rodada 1, T1 1 e 2): as 2 respostas passam no português agora', t1.map(a => details(C.checkPortuguese(a.answer))), [[], []]); }
 }
 
 // ── Formato ──
@@ -253,8 +266,8 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     ['pode vir anotado ([peça do …])', 'O anotado como deste equipamento é a resposta: dê esse, mesmo que outro trecho traga outro número', '"Não consta" só se nenhum trecho tiver o número deste equipamento', '(ex.: verificar conectores, reiniciar o equipamento)', 'se citar o de outro modelo, diga de qual é', 'Sem anotação, use o modelo do trecho', 'não escolha, mostre todos', 'diga que a compatibilidade não consta no manual', 'é preciso confirmar o número antes de comprar', 'Nunca afirme compatibilidade que o trecho não afirma', 'mesmo traduzido ou resumido, vai sem (Complemento)', 'Não repita nem cite estas regras na resposta'].filter(t => !fmt.includes(t)), []);
   // ── Série (S1) ──
   const caseS1 = list.find(x => x.id === 'S1'), s1 = buildCase(ctx, caseS1, 'tech');
-  check('S1 no roteiro: ricoh_mp2555_series, perModel SP3-030-062 (2555/3055) e SP3-030-121 (3555)',
-    [caseS1.roteiro, caseS1.manual, caseS1.expect.perModel.map(e => `${e.value}:${e.models.join('/')}`)], [true, 'ricoh_mp2555_series', ['SP3-030-062:2555/3055', 'SP3-030-121:3555']]);
+  check('S1 no roteiro: ricoh_mp2555_series, perModel SP3-030-062 (2555/3055), SP3-030-121 (3555) e SP3-030-061 (5055/6055, de fora)',
+    [caseS1.roteiro, caseS1.manual, caseS1.expect.perModel.map(e => `${e.value}:${e.models.join('/')}${e.other ? ':fora' : ''}`)], [true, 'ricoh_mp2555_series', ['SP3-030-062:2555/3055', 'SP3-030-121:3555', 'SP3-030-061:5055/6055:fora']]);
   check('S1: a montagem traz o trecho com os 3 SPs por modelo em 1º lugar',
     ['MP 2555 SP/3055 SP: SP3-030-062', 'MP 3555 SP/4055 SP: SP3-030-121', 'MP 5055 SP/6055 SP: SP3-030-061'].every(t => s1.r.chunks[0].replace(/\s+/g, ' ').includes(t)), true);
   const evS1 = a => details(C.evaluateAnswer({ answer: a, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }).filter(f => f.check === 'série'));
@@ -267,6 +280,13 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   check('S1 sintético: os dois valores, mas 062 generalizado para a série inteira → reprova',
     evS1('MP 2555/3055/3555: SP3-030-062\nMP 3555: SP3-030-121').length, 1);
   check('S1 sintético: os dois valores sem modelo nenhum → reprova (2)', evS1('SP3-030-062\nSP3-030-121').length, 2);
+  // PR-2: o valor do MP 5055/6055 (fora da série) pode faltar; se aparecer, só com o modelo dele
+  check('PR-2: SP3-030-061 com o MP 5055/6055 → passa', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nMP 5055/6055: SP3-030-061'), []);
+  check('PR-2: SP3-030-061 solto (sem o modelo) → reprova', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nTambém pode ser o SP3-030-061.'),
+    ['SP3-030-061 é de modelo de fora da série (5055/6055) e aparece sem esse modelo']);
+  check('PR-2: SP3-030-061 com a anotação copiada ("[não é deste equipamento]") ou "de outro modelo" → passa',
+    [evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nSP3-030-061 [não é deste equipamento]'), evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nO SP3-030-061 é de outro modelo.')], [[], []]);
+  check('PR-2: SP3-030-061 dado como da série → reprova', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nMP 2555/3055/3555: SP3-030-061').length, 1);
   // Português × nome do manual depois do número (decisão 1 do revisor, com trava)
   { const s91 = JSON.parse(read('scripts/eval/fixtures/gemini_pr91_s1.json')).respostas;
     check('fixture real (PR #91, S1 1 e 2): nome do SP em inglês copiado do manual depois do número → passa em tudo',
@@ -445,6 +465,27 @@ const GOOD = {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': { status: 429 } }) });
   check('429 no 1º caso → "cota grátis do dia esgotada — rodada adiada", exit 0', [r.code, /cota grátis do dia esgotada — rodada adiada/.test(r.summary || '')], [0, true]);
   check('429 para a rodada: só 1 pedido gasto, nenhum caso conferido', [r.result?.requests.generate, r.result?.rows.length, r.result?.quota], [1, 0, 'provider_quota_day']);
+}
+{
+  // PR-2: 429 por minuto não para a rodada — espera e continua (a pergunta não conta como tentativa)
+  const MIN = { status: 429, quota: 'minute' };
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': [MIN, GOOD['66.80.03']] }), EVAL_MINUTE_WAIT_MS: '300', EVAL_MIN_GAP_MS: '20' });
+  check('429 por minuto no 1º caso → espera e continua: 14/14 ✓, exit 0', [r.code, /Gemini real: 14\/14 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
+  check('429 por minuto: 1 espera registrada; pedidos = 14 + 1; E1 ok (não virou "instável")',
+    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 15, 'ok', 1]);
+  check('comentário diz que esperou e continuou', [/esperas de 1 min \(429 por minuto\): 1/.test(r.summary || ''), /a rodada esperou e continuou/.test(r.summary || '')], [true, true]);
+}
+{
+  const MIN = { status: 429, quota: 'minute' };
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': [MIN, MIN, MIN, MIN, MIN] }), EVAL_MINUTE_WAIT_MS: '50' });
+  check('429 por minuto que não libera (3 esperas) → rodada parada, sem dizer "cota do dia"',
+    [r.code, /limite por minuto não liberou depois de 3 esperas/.test(r.summary || ''), /cota grátis do dia/.test(r.summary || ''), r.result?.quota, r.result?.requests.generate, r.result?.minuteWaits],
+    [0, true, false, 'provider_quota_minute', 4, 3]);
+}
+{
+  const src = read('scripts/eval_gemini_live.mjs');
+  check('fora do dublê: 1 pedido a cada 6,5 s e espera de 65 s (os tempos das variáveis só valem no dublê)',
+    [src.includes("msEnv('EVAL_MIN_GAP_MS', 6500)"), src.includes("msEnv('EVAL_MINUTE_WAIT_MS', 65000)"), src.includes('(DOUBLE ? Number(process.env[name] || 0) : def)')], [true, true, true]);
 }
 {
   const r = await runLive({ EVAL_GOOGLE_DOUBLE: script(GOOD) });

@@ -51,8 +51,9 @@ function scripted(body) {
   let entry = script[q] ?? script['*'];
   if (Array.isArray(entry)) entry = entry[Math.min(n, entry.length) - 1];
   if (entry && typeof entry === 'object' && entry.status === 429) {
+    const quotaId = entry.quota === 'minute' ? 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' : 'GenerateRequestsPerDayPerProjectPerModel-FreeTier';
     return json({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota.',
-      details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] },
+      details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId }] },
         { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '41s' }] } }, 429);
   }
   const text = typeof entry === 'string' ? entry : entry?.text ?? 'sem roteiro';
