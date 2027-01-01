@@ -29,7 +29,9 @@ export const SERVER_CONSTS = ['GEMINI_MODEL', 'GEMINI_THINKING_HEADROOM', 'AI_TE
 export const EVAL_FILES = ['src/chatPrompt.js', 'scripts/hallucination_cases.json', 'scripts/eval/assemble.mjs', 'scripts/eval/checks.mjs',
   'scripts/eval_gemini_live.mjs', 'scripts/e2e/doubles-eval.cjs', '.github/workflows/eval-gemini.yml',
   // anotação das peças nos trechos (muda o que a IA recebe)
-  'backend/part_annotate.js', 'backend/part_models.json'];
+  'backend/part_annotate.js', 'backend/part_models.json',
+  // busca do chat e dicionário de peças (escolhem os trechos que a IA recebe)
+  'src/search.js', 'src/partTerms.js', 'src/partPattern.js'];
 
 export async function fingerprint(root) {
   const R = resolve(root);

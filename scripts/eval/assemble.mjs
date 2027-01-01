@@ -13,7 +13,8 @@ export async function loadEvalContext({ root, assemblerPath } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'eval-assemble-'));
   const searchSrc = readFileSync(join(ROOT, 'src/search.js'), 'utf8')
     .replace(/from '\.\.\/assets\/(search_index|error_codes_index)\.json';/g,
-      (_, f) => `from ${JSON.stringify(pathToFileURL(join(ROOT, 'assets', f + '.json')).href)} with { type: 'json' };`);
+      (_, f) => `from ${JSON.stringify(pathToFileURL(join(ROOT, 'assets', f + '.json')).href)} with { type: 'json' };`)
+    .replace("from './partTerms.js';", `from ${JSON.stringify(pathToFileURL(join(ROOT, 'src/partTerms.js')).href)};`);
   writeFileSync(join(tmp, 'search.mjs'), searchSrc);
   const S = await import(pathToFileURL(join(tmp, 'search.mjs')).href);
   const D = await import(pathToFileURL(join(ROOT, 'src/data.js')).href);
@@ -36,8 +37,12 @@ export function caseKeys(manual) {
   return [...new Set(manual.searchKeys)];
 }
 
+// A mesma busca do app (src/search.js → searchManualForChat, com o dicionário de peças da marca).
 export function keywordChunks(ctx, c, keys) {
-  return keys.flatMap(k => ctx.S.searchManual(c.q, k, 3));
+  const manual = manualOf(ctx, c);
+  // raiz antiga (sem a função): a busca de antes, 3 por chave
+  if (typeof ctx.S.searchManualForChat !== 'function') return keys.flatMap(k => ctx.S.searchManual(c.q, k, 3));
+  return ctx.S.searchManualForChat(c.q, keys, manual && manual.brand);
 }
 
 // systemPrompt = o que o app manda no campo "system"; system = + FORMAT_INSTRUCTION (o que a IA recebe).

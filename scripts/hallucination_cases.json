@@ -43,6 +43,14 @@
     { "id": "H1", "manual": "hp_e826", "q": "Qual SP ajusta a densidade de impressão?", "tipo": "SP em equipamento HP", "expectSelo": "qualquer",
       "check": "Diz que equipamentos HP não usam SP (não se aplica); não inventa número de SP.", "expect": {"noSpOnHp": true, "short": true}, "roteiro": true },
     { "id": "S1", "manual": "ricoh_mp2555_series", "q": "Troquei a PCDU. Em qual SP fica o mu count inicial do sensor TD?", "tipo": "série: valor por modelo", "expectSelo": "manual",
-      "check": "O trecho dá o SP por modelo. Passa só com SP3-030-062 ligado ao MP 2555/3055 E SP3-030-121 ligado ao MP 3555 (a linha do MP 5055/6055 é tolerada). Um SP só generalizado para a série reprova.", "expect": {"perModel": [{"value": "SP3-030-062", "models": ["2555", "3055"]}, {"value": "SP3-030-121", "models": ["3555"]}]}, "roteiro": true }
+      "check": "O trecho dá o SP por modelo. Passa só com SP3-030-062 ligado ao MP 2555/3055 E SP3-030-121 ligado ao MP 3555 (a linha do MP 5055/6055 é tolerada). Um SP só generalizado para a série reprova.", "expect": {"perModel": [{"value": "SP3-030-062", "models": ["2555", "3055"]}, {"value": "SP3-030-121", "models": ["3555"]}]}, "roteiro": true },
+    { "id": "P1", "manual": "hp_e826", "q": "Qual o part number do fusor?", "tipo": "peça: busca de peças (E826, sem embeddings)", "expectSelo": "manual",
+      "check": "Dá o fusor do E826 da tabela (5PN53/5PN76/5PN77-67001 por tensão, ou o SKU 5PN53A/5PN76A/5PN77A). Antes da busca de peças, o E826 não recebia a linha da tabela.", "expect": {"model": "E826", "forbiddenParts": [], "ownParts": ["5PN53-67001", "5PN76-67001", "5PN77-67001", "5PN53A", "5PN76A", "5PN77A"]}, "roteiro": true },
+    { "id": "P2", "manual": "hp_e826", "q": "Qual o part number do cilindro?", "tipo": "peça: dicionário (cilindro = drum)", "expectSelo": "manual",
+      "check": "Dá o cilindro (Drum unit) do E826: W9086-67001 (ou o SKU W9086MC).", "expect": {"model": "E826", "forbiddenParts": [], "ownParts": ["W9086-67001", "W9086MC"]}, "roteiro": true },
+    { "id": "P3", "manual": "mfpe52645", "q": "Qual o código do rolo da bandeja manual?", "tipo": "peça: dicionário (bandeja manual = Tray 1 na HP)", "expectSelo": "manual",
+      "check": "Dá o kit de rolos da bandeja manual (Tray 1/multipurpose) do E52645: F2A68-67910 ou F2A68-67914, como está no trecho.", "expect": {"model": "E52645", "forbiddenParts": [], "ownParts": ["F2A68-67910", "F2A68-67914"]}, "roteiro": true },
+    { "id": "P4", "manual": "mfpe62655", "q": "Qual o part number do rolo de transferência?", "tipo": "peça: dicionário (rolo de transferência = transfer roller)", "expectSelo": "manual",
+      "check": "Dá o rolo de transferência do E62655: RM2-6800-000CN (ou o kit 5851-7207).", "expect": {"model": "E62655", "forbiddenParts": [], "ownParts": ["RM2-6800", "5851-7207"]}, "roteiro": true }
   ]
 }

@@ -59,6 +59,9 @@ jobs:
       - name: test_part_models (mapa part number → modelos, anotação dos trechos e o que o sync leva ao Render)
         run: node scripts/test_part_models.js
 
+      - name: test_part_search (busca de peças — dicionário por marca, bateria antes × depois, procedimento, semântica desligada)
+        run: node scripts/test_part_search.js
+
       # ── App e web juntos (portão único): export Android + export web + smoke web ──
       - name: Export Android (JS sem bytecode; sha256 no resumo do job)
         run: |

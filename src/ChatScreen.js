@@ -4,13 +4,14 @@ import {
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
   Linking, KeyboardAvoidingView, Platform, AppState,
 } from 'react-native';
-import { searchManual, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
+import { searchManualForChat, preparePartIndex, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
 import { assembleChatContext, resolveSearchQuery, courtesyReply } from './chatPrompt';
 import {
   loadModel, loadEmbeddings, unloadEmbeddings,
-  isModelReady, semanticSearchManual,
+  isModelReady, semanticSearchManual, purgeModelCache,
 } from './semanticSearch';
+import { SEMANTIC_ENABLED } from './semanticCache';
 import { colors as C, radius } from './theme';
 import SurfaceCard from './components/SurfaceCard';
 import IconButton from './components/IconButton';
@@ -215,10 +216,27 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
   const searchKeys = (manual.searchKeys?.length ? manual.searchKeys : [primaryKey])
     .filter((v, i, a) => a.indexOf(v) === i);
 
-  // Inicia download do modelo em background no 1º render (falha silenciosa → fallback keyword)
+  // Busca semântica desligada (src/semanticCache.js): nada é baixado e o modelo já baixado é apagado.
   useEffect(() => {
-    loadModel().catch(() => {});
+    if (SEMANTIC_ENABLED) loadModel().catch(() => {});
+    else purgeModelCache().catch(() => {});
   }, []);
+
+  // Busca de peças: prepara as tabelas do equipamento em segundo plano (uma chave a cada 300 ms, começando
+  // 1,5 s depois de abrir o chat), para a 1ª pergunta de peça não esperar o preparo.
+  useEffect(() => {
+    const pending = [...searchKeys];
+    let id = null;
+    const step = () => {
+      id = null;
+      const k = pending.shift();
+      if (k === undefined) return;
+      try { preparePartIndex(k); } catch { /* o preparo refaz na 1ª pergunta */ }
+      if (pending.length) id = timers.setTimeout(step, 300);
+    };
+    id = timers.setTimeout(step, 1500);
+    return () => { if (id !== null) timers.clearTimeout(id); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
 
@@ -234,6 +252,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
 
   // Pré-carrega embeddings do manual atual; libera ao desmontar (manual trocado via key={})
   useEffect(() => {
+    if (!SEMANTIC_ENABLED) return undefined;
     searchKeys.forEach(k => loadEmbeddings(k).catch(() => {}));
     return () => searchKeys.forEach(unloadEmbeddings);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -322,10 +341,11 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     const history = buildChatHistory(messages, aiQuestion);
 
     const errorEntries = searchErrorCodeEntries(q, searchKeys);
-    // Busca semântica on-device quando modelo está pronto; fallback keyword se ainda não carregou
-    const rawManualChunks = isModelReady()
+    // Busca por palavra + dicionário de peças (src/search.js → searchManualForChat; a mesma do site e do
+    // avaliador). A semântica só volta com a chave SEMANTIC_ENABLED (hoje desligada).
+    const rawManualChunks = SEMANTIC_ENABLED && isModelReady()
       ? await semanticSearchManual(searchQuery, searchKeys, 5)
-      : searchKeys.flatMap(k => searchManual(searchQuery, k, 3));
+      : searchManualForChat(searchQuery, searchKeys, manual.brand);
     // Fonte única de verdade (src/chatPrompt.js): a mesma decisão gera o selo e o bloco de
     // contexto do prompt. Código com formato de erro inexistente no índice deste equipamento
     // vira "não localizado", independente da busca semântica.

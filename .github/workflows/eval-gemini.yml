@@ -18,6 +18,9 @@ on:
       - 'backend/server.js'
       - 'src/data.js'
       - 'src/chatPrompt.js'
+      - 'src/search.js'
+      - 'src/partTerms.js'
+      - 'src/partPattern.js'
       - 'scripts/eval/**'
       - 'scripts/eval_gemini_live.mjs'
       - 'scripts/hallucination_cases.json'
@@ -26,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       conjunto:
-        description: 'roteiro (8 perguntas) ou todos (21)'
+        description: 'roteiro (12 perguntas) ou todos (25)'
         type: choice
         options: [roteiro, todos]
         default: roteiro

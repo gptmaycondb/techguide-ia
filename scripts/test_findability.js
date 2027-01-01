@@ -2102,7 +2102,8 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
     const { tmpdir } = await import('os');
     const srcSearchReal = readFileSync(resolve(ROOT, 'src/search.js'), 'utf8')
       .replace("import searchData from '../assets/search_index.json';", 'const searchData = globalThis.__TG_SEARCH_DATA;')
-      .replace("import errorCodesData from '../assets/error_codes_index.json';", 'const errorCodesData = globalThis.__TG_ERROR_CODES;');
+      .replace("import errorCodesData from '../assets/error_codes_index.json';", 'const errorCodesData = globalThis.__TG_ERROR_CODES;')
+      .replace("from './partTerms.js';", `from ${JSON.stringify('file://' + resolve(ROOT, 'src/partTerms.js'))};`);
     globalThis.__TG_SEARCH_DATA = searchData;
     globalThis.__TG_ERROR_CODES = errorCodesData;
     const realFile = resolve(mkdtempSync(resolve(tmpdir(), 'tg-search-')), 'search.mjs');
@@ -2224,7 +2225,7 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
       iCourtesy < srcChatJs.indexOf('if (!isOnline) {') && iCourtesy < srcChatJs.indexOf('authToken = await getValidToken();') &&
       iCourtesy < srcChatJs.indexOf('const request = createChatRequest({'));
     t('ChatScreen: busca com searchQuery; IA recebe aiQuestion no histórico',
-      srcChatJs.includes('semanticSearchManual(searchQuery, searchKeys, 5)') && srcChatJs.includes('searchManual(searchQuery, k, 3)') &&
+      srcChatJs.includes('semanticSearchManual(searchQuery, searchKeys, 5)') && srcChatJs.includes('searchManualForChat(searchQuery, searchKeys, manual.brand)') &&
       srcChatJs.includes('query: searchQuery,') && srcChatJs.includes('const history = buildChatHistory(messages, aiQuestion);'));
     t('ChatScreen: cartão de código só pelo que foi digitado agora (searchErrorCodeEntries(q, …))', srcChatJs.includes('const errorEntries = searchErrorCodeEntries(q, searchKeys);'));
   }

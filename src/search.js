@@ -1,5 +1,6 @@
 import searchData from '../assets/search_index.json';
 import errorCodesData from '../assets/error_codes_index.json';
+import { partGroupsIn, searchTermsOf, asksPartNumber, asksProcedure, voltageOf, prepareChunk, partScorePrepared } from './partTerms.js';
 
 const SYNONYMS = {
   jam:'atolamento', jams:'atolamento', atolado:'atolamento', preso:'atolamento',
@@ -113,15 +114,29 @@ function bigrams(tokens) {
 }
 
 export function searchManual(query, indexKey, topK = 6) {
+  return scoreManual(query, indexKey).slice(0, topK).map(c => c.text);
+}
+
+// Todos os trechos da chave com pontuação > 0, do maior para o menor ({ score, text }).
+export function scoreManual(query, indexKey) {
   const chunks = searchData[indexKey];
   if (!chunks?.length) return [];
 
-  const qTokens = tokenize(query);
-  const qBigrams = bigrams(qTokens);
-  const qAll = new Set([...qTokens, ...qBigrams]);
+  const qAll = scoringTerms(query);
   if (qAll.size === 0) return [];
+  const scored = chunks.map(chunk => ({ score: scoreChunk(qAll, chunk), text: chunk.t })).filter(c => c.score > 0);
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
+}
 
-  const scored = chunks.map(chunk => {
+function scoringTerms(query) {
+  const qTokens = tokenize(query);
+  return new Set([...qTokens, ...bigrams(qTokens)]);
+}
+
+// Pontuação por palavra de um trecho (a mesma da busca de sempre).
+function scoreChunk(qAll, chunk) {
+  {
     const kTerms = new Set(chunk.k.split(' '));
     const tTokens = new Set(tokenize(chunk.t));
     const tBigrams = new Set(bigrams(Array.from(tTokens)));
@@ -140,11 +155,80 @@ export function searchManual(query, indexKey, topK = 6) {
         }
       }
     }
-    return { score, text: chunk.t };
-  }).filter(c => c.score > 0);
+    return score;
+  }
+}
 
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topK).map(c => c.text);
+// ── Busca do chat (app, site, offline e avaliador usam esta) ─────────────────
+// Base: a busca por palavra de sempre (3 por chave, na ordem das chaves do equipamento). Só muda quando a
+// pergunta cita uma peça do dicionário da marca (src/partTerms.js):
+// - pede o número (part number, código, PN, "qual fusor eu peço"): na frente vão até 3 trechos em que o nome
+//   da peça está na linha de um part number (tabela), com bônus pela tensão; depois, a base.
+// - pede procedimento ("como trocar o fusor"): a base, sem mudança (o procedimento não sai do lugar).
+// - só cita a peça ("fusor", "fuser 220V"): os 4 primeiros da base ficam; a 5ª vaga (o app usa 5 trechos
+//   do manual) vai para o melhor trecho com o número da peça (se a base ainda não o tem) ou, sem tabela
+//   (Ricoh), para o melhor trecho da pergunta com os sinônimos do dicionário.
+export const PART_SLOT = 4;
+const preparedByKey = {};
+function preparedChunks(key) {
+  if (!preparedByKey[key]) preparedByKey[key] = (searchData[key] || []).map(c => prepareChunk(c.t));
+  return preparedByKey[key];
+}
+
+// Preparo das tabelas de UMA chave (o ChatScreen chama em segundo plano ao abrir o chat, uma chave por vez,
+// para a 1ª pergunta de peça não pagar o preparo). Devolve true se preparou agora, false se já estava pronto.
+export function preparePartIndex(key) {
+  if (preparedByKey[key] || !searchData[key]) return false;
+  preparedChunks(key);
+  return true;
+}
+
+export function searchManualForChat(query, searchKeys, brand) {
+  const keys = [...new Set(searchKeys || [])];
+  const base = keys.flatMap(k => searchManual(query, k, 3));
+  const groups = partGroupsIn(query, brand);
+  if (!groups.length) return base;
+  const asksNumber = asksPartNumber(query);
+  if (!asksNumber && asksProcedure(query)) return base;
+  const terms = searchTermsOf(groups);
+  if (!terms.length) return base;
+  const volt = voltageOf(query);
+  const expanded = query + ' ' + terms.join(' ');
+  const qAll = scoringTerms(expanded);
+  // melhor trecho da pergunta com os sinônimos: só calculado quando não há tabela com a peça
+  const expandedBestText = () => {
+    let best = null;
+    for (const k of keys) { const top = scoreManual(expanded, k)[0]; if (top && (!best || top.score > best.score)) best = top; }
+    return best && best.text;
+  };
+  const part = new Map();
+  for (const k of keys) {
+    const prep = preparedChunks(k), chunks = searchData[k] || [];
+    prep.forEach((p, i) => {
+      const s = partScorePrepared(p, terms, volt);
+      if (s > 0 && !part.has(chunks[i].t)) part.set(chunks[i].t, { part: s, kw: scoreChunk(qAll, chunks[i]) });
+    });
+  }
+  const withPart = [...part.entries()].map(([text, v]) => ({ text, ...v }))
+    .sort((a, b) => b.part - a.part || b.kw - a.kw);
+  const uniq = list => list.filter((t, i) => typeof t === 'string' && t && list.indexOf(t) === i);
+  if (asksNumber) {
+    // sem linha de tabela (Ricoh, ou peça sem número): o melhor trecho com os sinônimos; sem ele, a base
+    const front = withPart.length ? withPart.slice(0, 3).map(c => c.text) : [expandedBestText()].filter(Boolean);
+    return uniq([...front, ...base]);
+  }
+  const top = base.slice(0, PART_SLOT + 1);
+  const head = base.slice(0, PART_SLOT);
+  let slot = null;
+  if (withPart.length) {
+    if (top.some(t => (part.has(t) ? part.get(t).part : 0) >= withPart[0].part)) return base;
+    const next = withPart.find(c => !head.includes(c.text));
+    slot = next ? next.text : null;
+  } else {
+    const best = expandedBestText();
+    if (best && !top.includes(best)) slot = best;
+  }
+  return slot ? uniq([...head, slot, ...base.slice(PART_SLOT)]) : base;
 }
 
 // Verifica se uma chave do índice (ex: "50.2X.YZ") é um padrão wildcard HP
