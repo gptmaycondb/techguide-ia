@@ -40,7 +40,10 @@ const details = fails => fails.map(f => f.detail);
 console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
 
 // Respostas boas dos casos de procedimento (PR-1b), usadas nas conferências e no dublê.
-const GOOD_T1 = 'Troca do fusor (E826):\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima as páginas necessárias para conferir o funcionamento.';
+const GOOD_T1 = 'Troca do fusor (E826):\nAntes do serviço:\n1. Desligue a impressora.\n2. Desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima as páginas necessárias para conferir o funcionamento.';
+const GOOD_T2 = 'Troca do fusor (E52645):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\n2. O fusor fica quente: espere pelo menos 30 minutos depois de desligar.\nPassos:\n1. Na parte de trás, remova os dois parafusos da porta traseira e retire a porta.\n2. Remova a tampa do conector e desconecte os conectores.\n3. Remova os quatro parafusos.\n4. Puxe a alavanca do fusor e deslize o fusor para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima uma página de configuração para conferir.';
+const GOOD_T3 = 'Troca do fusor (E62655):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. O fusor pode estar quente: espere esfriar.\n3. Segure as alças do fusor e puxe-o para fora da impressora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Envie um trabalho de impressão para conferir.';
+const BEFORE_FAILS = ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): \\bdeslig(ue|ar)\\b.{0,40}(impressora|energia|equipamento|maquina)|turn the printer (power )?off|turn off the printer', 'passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)'];
 const AFTER_FAILS = ['passo de depois do serviço fora da ordem ou só no (Complemento): lig(ue|ar|a)\\b.*(impressora|energia)|cabo de (alimentacao|forca)|power (switch|cable)|turn the printer', 'passo de depois do serviço fora da ordem ou só no (Complemento): imprim|pagina|print any'];
 const GOOD_Z1 = 'Para zerar o contador do kit do alimentador de documentos:\n1. Na tela inicial do painel, toque em Administration.\n2. Abra Manage Supplies > Reset Supplies > New Document Feeder Kit.\n3. Selecione Reset.';
 
@@ -381,15 +384,35 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     check('T1: os passos do trecho, em português, passam em tudo', evT(GOOD_T1), []);
     check('T1: porta traseira, dois parafusos e travas laterais (passos de fora) reprovam; faltam a porta direita e os quatro parafusos',
       evT('Troca do fusor:\n1. Abra a porta traseira.\n2. Remova os dois parafusos.\n3. Solte as travas laterais e retire o fusor.'),
-      ['falta o passo do trecho: porta direita', 'falta o passo do trecho: (quatro|4) parafusos', ...AFTER_FAILS, 'passo que não está no trecho: "porta traseira"', 'passo que não está no trecho: "dois parafusos"', 'passo que não está no trecho: "travas laterais"']);
-    check('T1: passo de fora na linha "(Complemento)" não conta', details(C.checkProcedure('Abra a porta direita, remova quatro parafusos e puxe o fusor.\n(Complemento) Em outros modelos pode ser a porta traseira.\nDepois: ligue a impressora e imprima uma página de teste.', cT.expect.procedure)), []);
+      ['falta o passo do trecho: porta direita', 'falta o passo do trecho: (quatro|4) parafusos', ...AFTER_FAILS, ...BEFORE_FAILS, 'passo que não está no trecho: "porta traseira"', 'passo que não está no trecho: "dois parafusos"', 'passo que não está no trecho: "travas laterais"']);
+    check('T1: passo de fora na linha "(Complemento)" não conta', details(C.checkProcedure('Desligue a impressora e tire o cabo.\nAbra a porta direita, remova quatro parafusos e puxe o fusor.\n(Complemento) Em outros modelos pode ser a porta traseira.\nDepois: ligue a impressora e imprima uma página de teste.', cT.expect.procedure)), []);
     // PR de prompt: ordem do procedimento (passo de depois do serviço que está no trecho vem depois, fora do Complemento)
-    const steps = '1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora.';
+    const steps = 'Desligue a impressora e desconecte o cabo de alimentação.\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora.';
     check('T1 ordem: ligar e imprimir página ANTES dos passos reprova (fora da ordem)',
       details(C.checkProcedure('Antes: ligue a impressora e imprima uma página de teste.\n' + steps, cT.expect.procedure)), AFTER_FAILS);
     check('T1 ordem: ligar e imprimir página só como (Complemento) reprova',
       details(C.checkProcedure(steps + '\n(Complemento) Ligue a impressora e imprima uma página de teste.', cT.expect.procedure)), AFTER_FAILS);
     check('T1 ordem: ligar e imprimir página depois dos passos passa', details(C.checkProcedure(steps + '\nApós o serviço: conecte o cabo de alimentação, ligue a impressora e imprima as páginas necessárias.', cT.expect.procedure)), []);
+    // PR "procedimento + µ": antes do serviço (desligar e tirar o cabo antes do 1º passo, fora do Complemento)
+    const core = '1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora.\nDepois: conecte o cabo de alimentação, ligue a impressora e imprima uma página.';
+    const pT = a => details(C.checkProcedure(a, cT.expect.procedure));
+    check('before: "Desligue a impressora" + "desconecte o cabo" antes do passo 1 passa', pT('Desligue a impressora e desconecte o cabo de alimentação.\n' + core), []);
+    check('before (ajuste b): "desligar o equipamento" / "desligue a máquina" + "tire o cabo" passam',
+      [pT('Antes: desligar o equipamento e tirar o cabo de força.\n' + core), pT('Desligue a máquina. Retire o cabo de alimentação.\n' + core)], [[], []]);
+    check('before: sem desligar nem tirar o cabo reprova (as 2 exigências)', pT(core), BEFORE_FAILS);
+    check('before: desligar e tirar o cabo DEPOIS do passo 1 reprova (fora da ordem)', pT(core.replace('Depois:', 'Desligue a impressora e desconecte o cabo.\nDepois:')), BEFORE_FAILS);
+    check('before: só no (Complemento) reprova', pT('(Complemento) Desligue a impressora e desconecte o cabo antes.\n' + core), BEFORE_FAILS);
+    check('before (ajuste b): "botão liga/desliga" e "Conecte o cabo" não contam', pT('Use o botão liga/desliga. Conecte o cabo de alimentação na tomada.\n' + core), BEFORE_FAILS);
+    { const c2 = list.find(c => c.id === 'T2'), b2 = buildCase(ctx, c2, 'tech'), c3 = list.find(c => c.id === 'T3'), b3 = buildCase(ctx, c3, 'tech');
+      const ev2 = a => details(C.evaluateAnswer({ answer: a, sentText: b2.system, query: c2.q, expect: c2.expect }));
+      check('T2 (E52645 fusor): o bloco "Before" (com "The fuser is hot… 30 minutes") chega na frente do trecho do procedimento, antes da marca ⋯',
+        b2.r.chunks.some(c => c.includes('\n⋯\n') && c.replace(/\s+/g, ' ').includes('CAUTION: The fuser is hot. Wait at least 30 minutes') && c.indexOf('Before performing service') < c.indexOf('\n⋯\n') && c.includes('Slide the fuser straight out')), true);
+      check('T2: a resposta boa passa; sem esperar esfriar reprova só no "30 minutos"',
+        [ev2(GOOD_T2), ev2(GOOD_T2.replace('2. O fusor fica quente: espere pelo menos 30 minutos depois de desligar.\n', ''))],
+        [[], ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (30|trinta) minutos']]);
+      check('T3 (E62655 fusor, "Before" e "After" já no trecho): a resposta boa passa', details(C.evaluateAnswer({ answer: GOOD_T3, sentText: b3.system, query: c3.q, expect: c3.expect })), []);
+      check('T1: os 2 trechos da frente ganham o bloco "Before" e continuam os dois nos trechos (a comparação de repetidos pula o bloco)',
+        bT.r.chunks.filter(c => c.replace(/\s+/g, ' ').startsWith('Before performing service Turn the printer power off') && c.includes('\n⋯\n')).length, 2); }
     check('Z1: os passos do trecho (menus com o nome do manual) passam em tudo', evZ(GOOD_Z1), []);
     check('Z1: modo de serviço, PIN e SP (passos de fora) reprovam',
       evZ('Entre no menu de serviço com o PIN 03082622 e zere o contador no SP 7-804.').filter(d => d.startsWith('passo que não está')).length, 3);
@@ -462,6 +485,18 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
     check('T1 real do #97 (ligar em "Antes do serviço", 2/2) continua reprovando na ordem',
       fx.filter(r => r.id === 'T1').map(r => ev(r.answer, cT, bT).some(d => d.startsWith('passo de depois do serviço fora da ordem'))), [true, true]); }
 
+  // PR "procedimento + µ": "µ", "μ" e "mu" iguais na cópia exata; respostas reais da 2ª avaliação do #97 (run 53202683156)
+  { const fx = JSON.parse(read('scripts/eval/fixtures/gemini_pr97_rodada2.json')).respostas;
+    const cS = list.find(c => c.id === 'S1'), bS = buildCase(ctx, cS, 'tech'), cT = list.find(c => c.id === 'T1'), bT = buildCase(ctx, cT, 'tech');
+    const pt = l => details(C.checkPortuguese('x\n' + l, bS.system));
+    check('µ/μ/mu: "Initial µ count", "Initial μ count" e "Initial mu count (Line speed 2)" passam (cópia do trecho)',
+      ['µ', '\u03BC', 'mu'].map(m => pt(`MP 3555 SP/4055 SP: SP3-030-121 Initial ${m} count (Line speed 2)`)), [[], [], []]);
+    check('µ/μ/mu: tradução de verdade continua reprovando ("Initial mu count (Contagem inicial de mu)")',
+      pt('MP 3555 SP/4055 SP: SP3-030-121 Initial mu count (Contagem inicial de mu)'), ['inglês (tradução)']);
+    const ev = (a, c, b) => details(C.evaluateAnswer({ answer: a, sentText: b.system, query: c.q, expect: c.expect }));
+    check('S1 real do run 53202683156 (as 2 tentativas, com "mu"): passam', fx.filter(r => r.id === 'S1').map(r => ev(r.answer, cS, bS)), [[], []]);
+    check('T1 real do run 53202683156 (sem "desligue e tire o cabo"): reprova só no "before"', ev(fx.find(r => r.id === 'T1').answer, cT, bT), BEFORE_FAILS); }
+
   // PR de prompt: série dita uma vez (P1 e T1) — respostas reais do #96
   { const fx = JSON.parse(read('scripts/eval/fixtures/gemini_pr96_serie.json')).respostas;
     const E826 = { models: ['E82650', 'E82660', 'E82670'] };
@@ -495,7 +530,8 @@ const runLive = (env, args = []) => new Promise(res => {
 });
 const script = obj => { const f = join(TMP, `dbl_${Math.random().toString(36).slice(2)}.json`); writeFileSync(f, JSON.stringify(obj)); return f; };
 const GOOD = {
-  'como trocar o fusor': GOOD_T1,
+  // T1 (E826), T2 (E52645) e T3 (E62655) têm a mesma pergunta: o dublê responde pela ordem das chamadas (T1, T2, T3).
+  'como trocar o fusor': [GOOD_T1, GOOD_T2, GOOD_T3],
   'como zerar o contador do kit do alimentador de documentos': GOOD_Z1,
   '66.80.03': '66.80.03 Stapler malfunction (Falha do grampeador)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
@@ -515,11 +551,11 @@ const GOOD = {
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 16/16 ✓", exit 0', [r.code, /Gemini real: 16\/16 ✓/.test(r.summary || '')], [0, true]);
-  check('16 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [16, 0]);
+  check('respostas boas → "Gemini real: 17/17 ✓", exit 0', [r.code, /Gemini real: 17\/17 ✓/.test(r.summary || '')], [0, true]);
+  check('17 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [17, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2']);
-  check('comentário tem o marcador e "pedidos usados: 16"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 16'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2, T2', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2', 'T2']);
+  check('comentário tem o marcador e "pedidos usados: 17"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 17'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -552,11 +588,11 @@ const GOOD = {
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/16 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/16 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/17 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/17 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 16 + 16 = 32)', r.result?.requests.generate, 32);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 17 + 17 = 34)', r.result?.requests.generate, 34);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
     ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03', 'procedimento: passo que não está no trecho'].every(s => (r.summary || '').includes(s)), true);
 }
@@ -569,9 +605,9 @@ const GOOD = {
   // PR-2: 429 por minuto não para a rodada — espera e continua (a pergunta não conta como tentativa)
   const MIN = { status: 429, quota: 'minute' };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': [MIN, GOOD['66.80.03']] }), EVAL_MINUTE_WAIT_MS: '300', EVAL_MIN_GAP_MS: '20' });
-  check('429 por minuto no 1º caso → espera e continua: 16/16 ✓, exit 0', [r.code, /Gemini real: 16\/16 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
-  check('429 por minuto: 1 espera registrada; pedidos = 16 + 1; E1 ok (não virou "instável")',
-    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 17, 'ok', 1]);
+  check('429 por minuto no 1º caso → espera e continua: 17/17 ✓, exit 0', [r.code, /Gemini real: 17\/17 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
+  check('429 por minuto: 1 espera registrada; pedidos = 17 + 1; E1 ok (não virou "instável")',
+    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 18, 'ok', 1]);
   check('comentário diz que esperou e continuou', [/esperas de 1 min \(429 por minuto\): 1/.test(r.summary || ''), /a rodada esperou e continuou/.test(r.summary || '')], [true, true]);
 }
 {
@@ -601,7 +637,7 @@ const GOOD = {
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 29 casos do arquivo', r.result?.summary.total, 29);
+  check('"todos" = os 31 casos do arquivo', r.result?.summary.total, 31);
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──

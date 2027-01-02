@@ -1,0 +1,47 @@
+{
+  "origem": "PR #97, 2ª avaliação real (run 53202683156, commit fbaf30e7), roteiro de 16: respostas de S1, T1, E6, C1, C2 e P1. S1 reprovava só porque a IA escreveu \"mu\" onde o trecho tem \"µ\" (equivalência µ/μ/mu no PR seguinte); T1 ficou sem \"desligue e tire o cabo\" antes do passo 1 (o bloco 'Before performing service' estava no trecho anterior do índice).",
+  "respostas": [
+    {
+      "id": "E6",
+      "manual": "ricoh_mpc3004",
+      "tentativa": 1,
+      "answer": "SC672-11 Controller start up error (Erro de inicialização do controlador)\n\nCausas:\n• Controlador travado\n• Placa instalada incorretamente\n• Placa controladora defeituosa\n• Conector do painel de operação solto, quebrado ou defeituoso\n• Controlador lento\n\nSolução:\nFaça o seguinte:\n1. Desligue e ligue a energia da máquina.\n2. Siga a ação no fluxograma abaixo para determinar a causa e o melhor curso de ação quando o SC672 ocorrer.\n• Se o SC recorrer após você executar a ação neste fluxograma, faça o seguinte:\n- Se SC819 (erro de cache) aparecer no histórico de SC, substitua a placa controladora.\n- Se SC991 aparecer no histórico de SC, substitua a placa controladora e o cabo USB."
+    },
+    {
+      "id": "S1",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 1,
+      "answer": "MP 2555 SP/3055 SP: SP3-030-062 Initial mu count (Line speed 3)\nMP 3555 SP/4055 SP [vale para o MP 3555]: SP3-030-121 Initial mu count (Line speed 2)"
+    },
+    {
+      "id": "S1",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 2,
+      "answer": "MP 2555 SP/3055 SP: SP3-030-062 Initial mu count (Line speed 3)\nMP 3555 SP/4055 SP: SP3-030-121 Initial mu count (Line speed 2)"
+    },
+    {
+      "id": "P1",
+      "manual": "hp_e826",
+      "tentativa": 1,
+      "answer": "E82650/E82660/E82670:\nFuser unit -100V: 5PN53-67001\nFuser unit -110V: 5PN76-67001\nFuser unit -220V: 5PN77-67001"
+    },
+    {
+      "id": "T1",
+      "manual": "hp_e826",
+      "tentativa": 1,
+      "answer": "Ferramentas necessárias:\n• #2 JIS screwdriver with a magnetic tip\n• Tweezers\n\nSolução:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor para fora da impressora em linha reta para removê-lo.\n4. Descarte a peça defeituiva (Nota: a HP recomenda o descarte responsável da peça defeituiva).\n5. Desembale a peça de substituição da embalagem (Cuidado: algumas peças são sensíveis à eletricidade estática. Sempre realize o trabalho de serviço em uma estação de trabalho ou manta protegida contra ESD. Certifique-se de que todos os materiais de embalagem sejam removidos da peça de substituição antes da instalação).\n6. Para instalar um conjunto, inverta as etapas de remoção.\n\nDepois do serviço:\n1. Conecte o cabo de alimentação.\n2. Use o botão liga/desliga para ligar a impressora.\n3. Imprima todas as páginas necessárias para garantir que a impressora esteja funcionando corretamente."
+    },
+    {
+      "id": "C1",
+      "manual": "mfpe52645",
+      "tentativa": 1,
+      "answer": "RK2-8068-000CN Fan (FM1)\nRK2-8068-000CN Fan (FM2)"
+    },
+    {
+      "id": "C2",
+      "manual": "ricoh_mp2555_series",
+      "tentativa": 1,
+      "answer": "Esse número não consta no manual deste equipamento."
+    }
+  ]
+}
