@@ -529,7 +529,7 @@ console.log('\n[troca na limpeza] E52645: troca dos rolos dentro das seções "C
   const P2 = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
   const tab5 = det('mfpe52645', 'como trocar o rolo pegador').chunks.find(x => x.includes('Kit Description'));
   check('troca sem lugar: a linha [LUGARES: …] abre a tabela (bandeja 1 e 2/3 com passos; ADF só o número; sem part number na linha); o offline não a mostra',
-    [tab5.startsWith("[LUGARES: bandeja 1 e bandejas 2/3 têm os passos nos trechos; ADF: só o número na tabela ('Document feeder maintenance kit' = kit de rolos do ADF). Responda os três, cada um com o seu part number; para o ADF, sugira 'como trocar os rolos do ADF'.]\n"),
+    [tab5.startsWith("[LUGARES: bandeja 1 e bandejas 2/3 têm os passos nos trechos; ADF: só o número na tabela ('Document feeder maintenance kit' = kit de rolos do ADF). Responda os três, cada um com o seu part number; para o ADF, não mande ao PDF: sugira perguntar 'como trocar os rolos do ADF' (o app tem esse procedimento).]\n"),
       /\d{4,}/.test(tab5.slice(0, tab5.indexOf(']\n'))), P2.offlineChunkText(tab5, 99999).includes('LUGARES'), P2.offlineChunkText(tab5, 99999).startsWith('Kit Description')], [true, false, false, true]);
   check('com lugar ou na limpeza, sem a linha dos lugares', ['como trocar o rolo pegador da bandeja 2', 'como trocar o rolo da bandeja 3', 'como limpar o rolo da bandeja 1'].map(q => det('mfpe52645', q).chunks.some(c => c.startsWith('[LUGARES'))), [false, false, false]);
   const rr = (id, q) => det(id, q).chunks.slice(0, 2).map(n).join(' ');

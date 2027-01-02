@@ -603,6 +603,12 @@ export function checkProcedure(answer, procedure = {}) {
       if (!(at < first)) out.push({ check: 'procedimento', detail: `passo de antes do serviço ausente, fora da ordem ou só no (Complemento): ${alts[0]}` });
     }
   }
+  // forbidLine (PR "troca na limpeza", 3º commit): linha proibida em QUALQUER linha, inclusive a do (Complemento)
+  // (ex.: a linha do ADF que manda ao PDF). Regex sem acento, minúsculas, por linha.
+  for (const f of procedure.forbidLine || []) {
+    const l = lines(answer).map(plain).find(x => new RegExp(f, 'i').test(x));
+    if (l) out.push({ check: 'procedimento', detail: `linha proibida: "${l.slice(0, 120)}"` });
+  }
   for (const f of procedure.forbid || []) {
     const m = outside.match(new RegExp(f, 'i'));
     if (m) out.push({ check: 'procedimento', detail: `passo que não está no trecho: "${m[0]}"` });

@@ -443,7 +443,7 @@ export function placesLine(secs, table) {
   const n = withSteps.length + (adf ? 1 : 0), count = ['', 'o lugar', 'os dois', 'os três'][n] || 'todos';
   return PLACES_OPEN + `${withSteps.join(' e ')} ${withSteps.length > 1 ? 'têm' : 'tem'} os passos nos trechos` +
     (adf ? "; ADF: só o número na tabela ('Document feeder maintenance kit' = kit de rolos do ADF)" : '') +
-    `. Responda ${count}, cada um com o seu part number` + (adf ? "; para o ADF, sugira 'como trocar os rolos do ADF'" : '') + '.]\n';
+    `. Responda ${count}, cada um com o seu part number` + (adf ? "; para o ADF, não mande ao PDF: sugira perguntar 'como trocar os rolos do ADF' (o app tem esse procedimento)" : '') + '.]\n';
 }
 
 // Procedimento sem procedimento achado: até 2 trechos de tabela com o part number da peça (peça pedida antes da do

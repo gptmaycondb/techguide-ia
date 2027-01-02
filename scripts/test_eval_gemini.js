@@ -703,10 +703,18 @@ console.log('\n[PR de ajustes] C1 sem "código de erro"; aviso do trecho sem (Co
   check('T5 com o passo de limpar na troca reprova (pano úmido, limpe)', ev5("Bandeja 1 — F2A68-67914 e bandejas 2/3 — RM2-5752-000CN; ADF — W5U23-67901: pergunte \"como trocar os rolos do ADF\".\n1. Abra a porta do cartucho de toner e solte as duas abas.\n2. Limpe o rolo com um pano úmido sem fiapos.\n3. Segure a aba branca e comprima o eixo com mola."), ['passo que não está no trecho: "pano umido"', 'passo que não está no trecho: "limpe"']);
   const evc = (id, a) => { const c = list.find(x => x.id === id), b = buildCase(ctx, c, 'tech'); return [b.r.grounding.mode, b.system.includes('[troca:'), details(C.evaluateAnswer({ answer: a, sentText: b.system, query: c.q, expect: c.expect }))]; };
   check('T6 (bandeja 2): com marca de troca; resposta boa passa', evc('T6', GOOD_T6), ['manual', true, []]);
+  // 3º commit: respostas reais do PR #101 (fixture gemini_pr101_troca.json)
+  const fx101 = JSON.parse(read('scripts/eval/fixtures/gemini_pr101_troca.json')).respostas;
+  const fxa = (id, run, t) => fx101.find(x => x.id === id && x.run === run && x.tentativa === t).answer;
+  check('decisão 1: T6 real com "eixo acionado por mola" (run 53350699147, tentativa 2) passa', evc('T6', fxa('T6', '53350699147', 2))[2], []);
+  check('decisão 1: a mesma resposta sem mola reprova no eixo', evc('T6', fxa('T6', '53350699147', 2).replace(/acionado por mola/g, 'acionado'))[2], ['falta o passo do trecho: eixo[^.\\n]{0,20}mola']);
+  check('decisão 2: T5 real que manda o ADF ao PDF (run 53350699147, tentativa 1) reprova: sem a sugestão e com a linha proibida',
+    evc('T5', fxa('T5', '53350699147', 1))[2].map(d => d.replace(/: ".*/, '')), ['falta o passo do trecho: pergunt[^\\n]{0,80}rolos do adf', 'linha proibida']);
+  check('decisão 2: ADF ao PDF dentro do (Complemento) também reprova', evc('T5', GOOD_T5 + '\n(Complemento) Para o ADF, veja o PDF na aba Manuais.')[2].map(d => d.replace(/: ".*/, '')), ['linha proibida']);
   check('L1 (limpeza da bandeja 1): SEM marca de troca; resposta boa passa', evc('L1', GOOD_L1), ['manual', false, []]);
   check('item 7: T5 como no teste do Maycon (só o kit do ADF) reprova nos passos e nos dois kits das bandejas',
     ev5('Kit de rolos do ADF: W5U23-67901\nAbra a tampa do alimentador de documentos, confira os rolos e instale o kit novo.'),
-    ['falta o passo do trecho: duas abas', 'falta o passo do trecho: porta do cartucho', 'falta o passo do trecho: aba branca', 'falta o passo do trecho: eixo (com|de) mola',
+    ['falta o passo do trecho: duas abas', 'falta o passo do trecho: porta do cartucho', 'falta o passo do trecho: aba branca', 'falta o passo do trecho: eixo[^.\\n]{0,20}mola', 'falta o passo do trecho: pergunt[^\\n]{0,80}rolos do adf',
       'falta o part number F2A68-67914 (bandeja 1)', 'falta o part number RM2-5752-000CN (bandejas 2/3)']);
   // item 6: a linha da série é do servidor (backend/part_annotate.js → seriesLine); o texto novo é conferido no test_part_models.js
 }
