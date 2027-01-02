@@ -9,7 +9,19 @@ export const MAX_ERROR_CHUNKS = 4;
 export const MAX_MANUAL_CHUNKS = 5;
 export const MAX_CHUNKS = 8;
 
+// Bloco "Before performing service" que a busca do procedimento junta na frente do trecho (src/search.js →
+// withServiceBefore): vem antes da marca e não conta no corte nem na comparação de repetidos — senão o bloco
+// empurraria os passos do fim para fora dos 2400 e dois trechos com o mesmo bloco pareceriam repetidos.
+// "⋯" (U+22EF) não aparece em nenhum texto do índice: a marca não é ambígua.
+export const SERVICE_JOIN = '\n⋯\n';
+export function chunkBody(text) {
+  const i = String(text).indexOf(SERVICE_JOIN);
+  return i < 0 ? text : text.slice(i + SERVICE_JOIN.length);
+}
+
 export function capChunk(text) {
+  const i = text.indexOf(SERVICE_JOIN);
+  if (i >= 0) return text.slice(0, i + SERVICE_JOIN.length) + capChunk(text.slice(i + SERVICE_JOIN.length));
   return text.length > CHUNK_CAP ? text.substring(0, CHUNK_CAP) + '…' : text;
 }
 
@@ -17,7 +29,7 @@ export function capChunk(text) {
 export function mergeChunks(errorChunks, manualChunks) {
   const seen = new Set();
   return [...errorChunks, ...manualChunks].filter(c => {
-    const key = c.slice(0, 80);
+    const key = chunkBody(c).slice(0, 80);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

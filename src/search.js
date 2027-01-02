@@ -1,6 +1,6 @@
 import searchData from '../assets/search_index.json';
 import errorCodesData from '../assets/error_codes_index.json';
-import { extractErrorCodes } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
+import { extractErrorCodes, SERVICE_JOIN } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
 import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared } from './partTerms.js';
 
 const SYNONYMS = {
@@ -274,14 +274,45 @@ function procedureSearch(query, keys, base, kind, terms) {
     const folded = foldedChunks(k), chunks = searchData[k] || [];
     folded.forEach((f, i) => {
       const s = procedureScore(f, kind, terms);
-      if (s > 0) cands.push({ text: chunks[i].t, proc: s, kw: scoreChunk(qAll, chunks[i]) });
+      if (s > 0) cands.push({ text: chunks[i].t, proc: s, kw: scoreChunk(qAll, chunks[i]), key: k, i });
     });
   }
   if (!cands.length) return base;
   cands.sort((a, b) => b.proc - a.proc || b.kw - a.kw);
   const front = [];
-  for (const c of cands) { if (!front.includes(c.text)) front.push(c.text); if (front.length >= PROC_FRONT) break; }
-  return [...front, ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
+  for (const c of cands) { if (!front.some(f => f.text === c.text)) front.push(c); if (front.length >= PROC_FRONT) break; }
+  const list = [...front.map(c => c.text), ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
+  // só os trechos da frente do procedimento ganham o bloco "Before performing service" (decisão 3 do plano)
+  return list.map(t => { const c = front.find(f => f.text === t); return c ? withServiceBefore(c.key, c.i) : t; });
+}
+
+// Procedimento completo (PR "procedimento + µ"): os trechos do índice se sobrepõem, e o bloco "Before performing
+// service" (desligar, tirar o cabo, esperar o fusor esfriar) às vezes fica no fim do trecho ANTERIOR — o T1 do #97
+// (E826 "como trocar o fusor") saiu sem "desligue e tire o cabo". Quando o trecho tem "After performing service" sem
+// "Before" antes dele, junta na frente (antes da marca SERVICE_JOIN) o bloco do trecho anterior da mesma chave: do
+// último "Before" até o 1º de "After performing service", "Use the table below" (tabela de peças não é passo) ou o
+// começo da sobreposição. Só se o "Before" for do mesmo procedimento: nenhum "Removal and replacement: … Learn"
+// (começo de procedimento; "Removal and replacement: Fuser 757" é cabeçalho de página) entre o começo do trecho e o
+// "After", nem entre o "Before" usado e o fim do trecho anterior. Na prática, só os manuais de service HP.
+const SVC_BEFORE = 'Before performing service', SVC_AFTER = 'After performing service';
+const PROC_TITLE_RX = /Removal and replacement: [^.]{1,80}?\bLearn\b/;
+export function serviceBeforeBlock(prev, cur) {
+  if (typeof prev !== 'string' || typeof cur !== 'string') return null;
+  const ai = cur.indexOf(SVC_AFTER);
+  if (ai < 0 || cur.lastIndexOf(SVC_BEFORE, ai) >= 0 || PROC_TITLE_RX.test(cur.slice(0, ai))) return null;
+  const pb = prev.lastIndexOf(SVC_BEFORE);
+  if (pb < 0 || PROC_TITLE_RX.test(prev.slice(pb))) return null;
+  let end = prev.length;
+  for (const stop of [SVC_AFTER, 'Use the table below']) { const x = prev.indexOf(stop, pb); if (x >= 0 && x < end) end = x; }
+  const overlap = prev.indexOf(cur.slice(0, 60));
+  if (overlap > pb && overlap < end) end = overlap;
+  const block = prev.slice(pb, end).trim();
+  return block || null;
+}
+export function withServiceBefore(key, i) {
+  const chunks = searchData[key] || [], cur = chunks[i] && chunks[i].t;
+  const block = i > 0 ? serviceBeforeBlock(chunks[i - 1].t, cur) : null;
+  return block ? block + SERVICE_JOIN + cur : cur;
 }
 
 // Verifica se uma chave do índice (ex: "50.2X.YZ") é um padrão wildcard HP

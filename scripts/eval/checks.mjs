@@ -42,6 +42,9 @@ const outsideParens = line => line.replace(/\([^()]*\)/g, ' ');
 export const NAME_MAX = 10;
 const NUM_RX = new RegExp('\\bSP\\d-\\d{3}-\\d{3}\\b|' + PN_PATTERN, 'g');
 const oneSpace = t => String(t).replace(/\s+/g, ' ').trim();
+// "µ" (U+00B5, micro), "μ" (U+03BC, mu grego) e "mu" contam como iguais na cópia exata: o trecho escreve "Initial µ
+// count" e a IA pode escrever "Initial mu count" (S1 do run 53202683156, a pergunta diz "mu count").
+export const foldMu = t => String(t).replace(/[\u00B5\u03BC]/g, 'mu');
 export function stripManualName(line, sentFlat) {
   if (!sentFlat) return line;
   const hits = [...line.matchAll(NUM_RX)];
@@ -126,11 +129,12 @@ export function isPartNameListLine(line, chunks) {
 // Da 2ª linha em diante (a 1ª leva o texto original do manual de propósito).
 export function checkPortuguese(answer, sentText = null) {
   const out = [];
-  const sentFlat = sentText ? oneSpace(sentText) : null;
-  const chunks = sentText ? oneSpace(splitSent(sentText).chunks) : null;
+  const sentFlat = sentText ? foldMu(oneSpace(sentText)) : null;
+  const chunks = sentText ? foldMu(oneSpace(splitSent(sentText).chunks)) : null;
   lines(answer).slice(1).forEach(full => {
-    if (isPartNameListLine(stripAnnotation(full), chunks)) return;
-    const line = stripManualName(stripModelParen(stripAnnotation(stripMenuTranslations(full, chunks))), sentFlat);
+    const folded = foldMu(full);
+    if (isPartNameListLine(stripAnnotation(folded), chunks)) return;
+    const line = stripManualName(stripModelParen(stripAnnotation(stripMenuTranslations(folded, chunks))), sentFlat);
     const outside = outsideParens(line);
     const w = words(outside);
     const pt = w.filter(x => PT_FUNCTION.has(x)).length;
@@ -573,6 +577,17 @@ export function checkProcedure(answer, procedure = {}) {
     for (const alts of procedure.after) {
       const ok = alts.some(a => { const rx = new RegExp(a, 'gi'); let m; while ((m = rx.exec(outside))) { if (m.index > last) return true; if (!m[0]) rx.lastIndex++; } return false; });
       if (!ok) out.push({ check: 'procedimento', detail: `passo de depois do serviço fora da ordem ou só no (Complemento): ${alts[0]}` });
+    }
+  }
+  // antes do serviço (PR "procedimento + µ"): desligar, tirar o cabo (e, no fusor do E52645, esperar esfriar) vêm antes
+  // do passo 1 do manual — o 1º grupo do "must" (ex.: "porta direita") —, fora do (Complemento). Não é o 1º "must" que
+  // aparece: o título ("Troca do rolo pegador") pode citar a peça antes de tudo. Cada grupo de "before" é uma exigência.
+  if (procedure.before) {
+    const firstAt = alts => Math.min(...alts.map(a => { const m = outside.search(new RegExp(a, 'i')); return m < 0 ? Infinity : m; }));
+    const first = (procedure.must || []).length ? firstAt(procedure.must[0]) : Infinity;
+    for (const alts of procedure.before) {
+      const at = firstAt(alts);
+      if (!(at < first)) out.push({ check: 'procedimento', detail: `passo de antes do serviço ausente, fora da ordem ou só no (Complemento): ${alts[0]}` });
     }
   }
   for (const f of procedure.forbid || []) {

@@ -227,6 +227,50 @@ console.log('\n[regras na busca] a pergunta cai na peça certa');
   check('PR-1b: S1 ("Troquei a PCDU…", troca já feita) — o 1º trecho é o mesmo da busca de antes (o dos SPs por modelo)', ctx.S.searchManualForChat(qs1, rk, 'ricoh')[0] === rk.flatMap(k => ctx.S.searchManual(qs1, k, 3))[0], true);
 }
 
+console.log('\n[procedimento completo] bloco "Before performing service" do trecho anterior entra na frente do trecho do procedimento');
+{
+  const S = ctx.S, CP = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
+  const IDX = JSON.parse(read('assets/search_index.json')), J = CP.SERVICE_JOIN, flat = t => t.replace(/\s+/g, ' ').trim();
+  const keysOf = id => ctx.MANUALS.find(m => m.id === id).searchKeys, brandOf = id => ctx.MANUALS.find(m => m.id === id).brand;
+  const fronts = (id, q) => S.searchManualForChat(q, keysOf(id), brandOf(id)).slice(0, 2);
+  check('a marca "⋯" (U+22EF) não aparece em nenhum texto do índice (não é ambígua)', Object.values(IDX).some(a => a.some(c => c.t.includes('\u22EF'))), false);
+  const e826 = IDX.hp_e826_service, b489 = S.serviceBeforeBlock(e826[488].t, e826[489].t);
+  check('T1 (hp_e826_service#489): o bloco vem do #488 — do "Before" até antes de "Use the table below"',
+    flat(b489), 'Before performing service Turn the printer power off ○ Disconnect the power cable. WARNING! To avoid damage to the printer, turn the printer off, wait 30 seconds, and then remove the power cord before attempting to service the printer.');
+  const t1 = fronts('hp_e826', 'como trocar o fusor');
+  check('T1: os 2 trechos da frente (#489 fusor e #403 exit unit) ganham o bloco, e o texto depois da marca é o trecho do índice sem mudança',
+    t1.map(t => [t.includes(J), t.slice(t.indexOf(J) + J.length)]), [[true, e826[489].t], [true, e826[403].t]]);
+  const e52 = IDX.service, t2 = fronts('mfpe52645', 'como trocar o fusor');
+  check('T2 (E52645 service#401): "Removal and replacement: Fuser 757" é cabeçalho de página (não barra); o bloco traz "The fuser is hot… 30 minutes"',
+    [t2[1].slice(t2[1].indexOf(J) + J.length) === e52[401].t, flat(t2[1].slice(0, t2[1].indexOf(J))).endsWith('CAUTION: The fuser is hot. Wait at least 30 minutes after turning the printer power off before removing the fuser.'), t2[0].includes(J)], [true, true, false]);
+  const t3 = fronts('mfpe62655', 'como trocar o rolo pegador');
+  check('E62655 "como trocar o rolo pegador" (#511): só volta o título "Before performing service ○" (o conteúdo já está no trecho); a frente 1 (#483, com Before e After) não muda',
+    [flat(t3[1].slice(0, t3[1].indexOf(J))), t3[0] === IDX.e62655_service[483].t], ['Before performing service ○', true]);
+  // travas (sintéticas)
+  const P = 'Removal and replacement: Fuser Learn how to remove and replace the fuser. Before performing service Turn the printer power off. Disconnect the power cable. ';
+  const C = 'Part description X Required tools ● none After performing service Turn the printer power on. 1. Open the right door.';
+  check('trava (ajuste a): "Removal and replacement: … Learn" entre o "Before" e o fim do trecho anterior (outro procedimento começa) → não junta',
+    [S.serviceBeforeBlock(P + 'Removal and replacement: Tray 2 Learn how to remove the tray. Part number ', C), flat(S.serviceBeforeBlock(P, C) || '')], [null, 'Before performing service Turn the printer power off. Disconnect the power cable.']);
+  check('trava: título "… Learn" entre o começo do trecho e o "After" → não junta; cabeçalho de página ("Removal and replacement: Fuser 757") junta',
+    [S.serviceBeforeBlock(P, 'Removal and replacement: Exit unit Learn about it. ' + C), !!S.serviceBeforeBlock(P, 'Removal and replacement: Fuser 757 ' + C)], [null, true]);
+  check('trava: trecho que já tem "Before" antes do "After", ou sem "After", ou anterior sem "Before" → não junta',
+    [S.serviceBeforeBlock(P, 'Before performing service x ' + C), S.serviceBeforeBlock(P, '1. Open the right door.'), S.serviceBeforeBlock('sem bloco', C)], [null, null, null]);
+  check('corte: para no "Use the table below" e no começo da sobreposição (sem repetir o texto que já está no trecho)',
+    [flat(S.serviceBeforeBlock(P + 'Use the table below to identify. Table 1 ', C)), flat(S.serviceBeforeBlock(P + C.slice(0, 80), C))] /* sobreposição: o trecho começa com o fim do anterior (no índice, centenas de caracteres) */,
+    ['Before performing service Turn the printer power off. Disconnect the power cable.', 'Before performing service Turn the printer power off. Disconnect the power cable.']);
+  // escopo (decisão 3): só os 2 trechos da frente do procedimento
+  check('escopo: pergunta de part number (E826 "Qual o part number do fusor?") e de código de erro não ganham o bloco',
+    [S.searchManualForChat('Qual o part number do fusor?', keysOf('hp_e826'), 'hp').some(t => t.includes(J)), S.searchManualForChat('13.B2.A1', keysOf('hp_e826'), 'hp').some(t => t.includes(J))], [false, false]);
+  check('escopo: só os trechos da frente (no máximo 2) têm a marca; Ricoh ("como trocar a unidade de fusão") não muda',
+    [S.searchManualForChat('como trocar o fusor', keysOf('hp_e826'), 'hp').slice(2).some(t => t.includes(J)), S.searchManualForChat('como trocar a unidade de fusão', keysOf('ricoh_imc3000'), 'ricoh').some(t => t.includes(J))], [false, false]);
+  // chatPrompt: o bloco não conta no corte de 2400 nem na comparação de repetidos
+  const body = 'x'.repeat(2500);
+  check('capChunk: o bloco fica fora dos 2400 (o corpo é cortado como antes, o bloco inteiro fica)',
+    [CP.capChunk('BLOCO' + J + body) === 'BLOCO' + J + 'x'.repeat(CP.CHUNK_CAP) + '…', CP.capChunk(body) === 'x'.repeat(CP.CHUNK_CAP) + '…'], [true, true]);
+  check('mergeChunks: dois trechos com o mesmo bloco e corpos diferentes ficam os dois; repetido de verdade continua saindo',
+    [CP.mergeChunks([], ['B' + J + 'corpo um', 'B' + J + 'corpo dois']).length, CP.mergeChunks([], ['B' + J + 'corpo um', 'corpo um']).length], [2, 1]);
+}
+
 console.log('\n[bateria de peças] trecho com o número entre os enviados à IA (antes → depois)');
 const bat = [];
 for (const [eq, parts] of Object.entries(B.alvos)) for (const [id, targets] of Object.entries(parts)) {
