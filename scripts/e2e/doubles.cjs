@@ -92,6 +92,9 @@ function geminiFailure(s, n) {
   // Resposta grande (≈1 MB em 2000 pedaços), normal
   if (s === 'g_big') return streamOf([...Array.from({ length: 2000 }, (_, i) => gtext(`pedaço ${i} ${'x'.repeat(500)} `)),
     gtext('fim', { finishReason: 'STOP' })], { gapMs: 0 });
+  // Link longo e linha sem espaço (PR de ajustes, item 1: o balão não pode passar da tela no site)
+  if (s === 'g_longlink') return streamOf([gtext('Veja https://support.example.invalid/' + 'a'.repeat(260) + '/manual.pdf\n'),
+    gtext('RM2-2585-000CN/' + 'B'.repeat(240), { finishReason: 'STOP' })]);
   // Pedaços lentos depois de texto (o app desconecta no meio) e depois pedaço cortado
   if (s === 'g_slow_partial_after') return streamOf([gtext('Passo 1 do GEMINI. '), 400, gtext('Passo 2. '), 400, G_PARTIAL]);
   // Falha lenta (o app desconecta antes)

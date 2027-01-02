@@ -507,6 +507,26 @@ try {
   t(`celular: janela encolheu para 390×600 → tutorial continua dentro da janela (${phoneOut2} fora)`, await tourOn(pp) && phoneOut2 === 0);
   await pp.getByLabel('Fechar tutorial').tap(); await sleep(600);
   t('celular: ✕ fecha o tutorial com 1 toque, depois de a janela mudar', !(await tourOn(pp)) && !(await assistantOn(pp)));
+  // PR de ajustes, item 1: link longo e linha sem espaço (na pergunta e na resposta) não esticam o balão além da tela
+  if (!(await pp.getByPlaceholder('Pesquise no manual...').count())) { await pp.getByText('E52645', { exact: false }).first().tap({ timeout: 8000 }); await sleep(1200); }
+  const pin = pp.getByPlaceholder('Pesquise no manual...');
+  await pin.fill('66.80.03 [e2e:g_longlink] https://example.invalid/' + 'q'.repeat(200) + ' ' + 'Z'.repeat(200)); await pin.press('Enter'); await sleep(200);
+  if (await pin.inputValue()) await pp.getByText('▶').last().tap();
+  let wb = '';
+  for (let i = 0; i < 100; i++) { wb = await pp.innerText('body'); if (wb.includes('BBBBBBBBBB') && wb.includes('● Manual')) break; await sleep(100); }
+  const wide = await pp.evaluate(() => {
+    const W = window.innerWidth, out = [];
+    for (const el of document.querySelectorAll('body *')) { const r = el.getBoundingClientRect(); if (r.width && r.right > W + 1) out.push(`${el.tagName}:${Math.round(r.right)}`); }
+    const bubbles = [...document.querySelectorAll('div')].filter(d => /aaaaaaaaaa|qqqqqqqqqq/.test(d.textContent) && d.children.length === 1 && getComputedStyle(d).borderTopWidth !== '0px');
+    const lists = [...document.querySelectorAll('div')].filter(d => ['auto', 'scroll'].includes(getComputedStyle(d).overflowY) && /BBBBBBBBBB/.test(d.textContent));
+    return { W, sw: document.documentElement.scrollWidth, outside: out.length, sample: out.slice(0, 3),
+      bubbles: bubbles.map(b => [b.scrollWidth, b.clientWidth]), lists: lists.map(l => [l.scrollWidth, l.clientWidth]) };
+  });
+  await shot(pp, '4b_celular_link_longo');
+  t(`celular: link longo e linha sem espaço não passam da tela (página ${wide.sw}px ≤ ${wide.W}px; ${wide.outside} elementos fora)`,
+    wb.includes('BBBBBBBBBB') && wide.sw <= wide.W && wide.outside === 0, JSON.stringify(wide));
+  t(`celular: balões (${wide.bubbles.length}) e lista de mensagens (${wide.lists.length}) sem rolagem lateral (scrollWidth ≤ clientWidth)`,
+    wide.bubbles.length >= 2 && wide.lists.length >= 1 && [...wide.bubbles, ...wide.lists].every(([s, c]) => s <= c), JSON.stringify(wide));
   await phone.close();
 } catch (e) {
   t('fluxo do smoke sem exceção', false, String(e.stack || e.message).slice(0, 500));

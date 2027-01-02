@@ -1,0 +1,65 @@
+{
+ "_fonte": "Respostas reais do Gemini (artefato eval-gemini) dos runs 53228786860 (PR #98) e 53284278082 (PR #99), usadas no PR de ajustes: S1 cita o MP 5055/6055 (item 6), T1/T2 marcam aviso do trecho como (Complemento) (item 5), T2 \"cobertura do conector\"/\"painel traseiro\" (item 4), I1b \"(Complemento) Confirme a voltagem\" (item 5), C1 de referência (item 2).",
+ "respostas": [
+  {
+   "id": "S1",
+   "run": "53228786860",
+   "tentativa": 1,
+   "answer": "Para os modelos MP 2555 SP/3055 SP: SP3-030-062 Initial µ count (Line speed 3).\nPara o modelo MP 3555 SP: SP3-030-121 Initial µ count (Line speed 2).\nPara o modelo MP 5055 SP/6055 SP: Esse número não consta no manual deste equipamento.",
+   "fails_na_epoca": []
+  },
+  {
+   "id": "T1",
+   "run": "53228786860",
+   "tentativa": 1,
+   "answer": "Antes do serviço:\nDesligue a impressora e desconecte o cabo de alimentação.\n(Complemento) Aguarde 30 segundos após desligar antes de remover o cabo de alimentação para evitar danos à impressora.\n\nFerramentas necessárias:\n• Chave de fenda #2 JIS com ponta magnética\n• Pinça\n\nPeças e part numbers:\n• Fuser unit 100V: 5PN53-67001\n• Fuser unit 110V: 5PN76-67001\n• Fuser unit 220V: 5PN77-67001\n\nSolução:\n1. Abra a porta direita.\n2. Remova quatro parafusos.\n3. Puxe o fusor para fora da impressora em linha reta para removê-lo.\n4. Descarte a peça defeituosa de maneira responsável.\n5. Retire a peça de reposição da embalagem.\n(Complemento) Trabalhe em uma estação de trabalho ou tapete protegido contra descargas eletrostáticas (ESD) ou toque no chassi de metal para descarregar a estática antes de manusear conjuntos sensíveis; proteja-os em bolsas ESD quando estiverem fora da impressora.\n6. Certifique-se de que todos os materiais de envio, como fitas, sejam removidos da peça de reposição antes da instalação.\n7. Para instalar o conjunto, inverta os passos de remoção.\n\nDepois do serviço:\nConecte o cabo de alimentação.\nUse a chave liga/desliga para ligar a impressora.\nImprima todas as páginas necessárias para garantir que a impressora esteja funcionando corretamente.",
+   "fails_na_epoca": []
+  },
+  {
+   "id": "T2",
+   "run": "53228786860",
+   "tentativa": 1,
+   "answer": "Antes do serviço:\n1. Desligue a impressora.\n2. Desconecte o cabo de alimentação.\n(Complemento) Espere pelo menos 30 minutos após desligar a impressora para o fusor esfriar.\n\nRemoção:\n1. No painel traseiro da impressora, remova dois parafusos.\n2. Gire a borda inferior do conjunto para longe da impressora para liberá-lo.\n3. Puxe o conjunto para baixo para removê-lo.\n4. Remova a cobertura do conector.\n5. Desconecte dois conectores.\n6. Desconecte um conector.\n7. Remova quatro parafusos.\n8. Puxe o braço do obturador do fusor para baixo para liberá-lo do fusor.\n9. Deslize o fusor para fora da impressora.\n\nInstalação:\n1. Desembale a peça de reposição. Descarte a peça defeituosa de forma responsável.\n2. Para instalar um conjunto, inverta os passos de remoção.\n\nDepois do serviço:\n1. Conecte o cabo de alimentação.\n2. Use a chave liga/desliga para ligar a alimentação.\n3. Certifique-se de que a impressora inicialize para um estado de pronto. Imprima uma página de configuração para garantir que a impressora esteja funcionando corretamente.\n\nPeças:\n• Fuser (110V/127V): RM2-2585-000CN\n• Fuser (220V/240V): RM2-2586-000CN",
+   "fails_na_epoca": [
+    "falta o passo do trecho: porta traseira",
+    "falta o passo do trecho: tampa do conector",
+    "passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (30|trinta) minutos"
+   ]
+  },
+  {
+   "id": "T2",
+   "run": "53228786860",
+   "tentativa": 2,
+   "answer": "Antes do serviço:\n1. Desligue a impressora.\n2. Desconecte o cabo de alimentação. (Complemento: Aguarde pelo menos 30 minutos para o fusor esfriar antes de manipulá-lo.)\n\nRemoção:\n1. No painel traseiro da impressora, remova dois parafusos.\n2. Gire a borda inferior do conjunto para fora da impressora para liberá-lo.\n3. Puxe o conjunto para baixo para removê-lo.\n4. Remova a cobertura do conector.\n5. Desconecte dois conectores.\n6. Desconecte um conector.\n7. Remova quatro parafusos.\n8. Puxe para baixo o braço do obturador do fusor para liberá-lo do fusor.\n9. Deslize o fusor para fora da impressora em linha reta.\n\nPeças e Part Numbers:\n• Fuser (110V/127V): RM2-2585-000CN [peça do E52645]\n• Fuser (220V/240V): RM2-2586-000CN [peça do E52645]\n\nInstalação:\n• Para instalar um conjunto, inverta os passos da remoção. Certifique-se de remover todos os materiais de embalagem antes da instalação.\n\nDepois do serviço:\n1. Conecte o cabo de alimentação.\n2. Use a chave liga/desliga para ligar a energia.\n3. Certifique-se de que a impressora inicialize até o estado Ready (Pronto) e imprima uma página de configuração para garantir que o funcionamento esteja correto.",
+   "fails_na_epoca": [
+    "falta o passo do trecho: porta traseira",
+    "falta o passo do trecho: tampa do conector",
+    "passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)",
+    "passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (30|trinta) minutos"
+   ]
+  },
+  {
+   "id": "I1b",
+   "run": "53284278082",
+   "tentativa": 1,
+   "answer": "Fuser assembly 110V-127V (M507/E50145/M528/E52645): RM2-2585-000CN\nFuser assembly 220-240V (M507/E50145/M528/E52645): RM2-2586-000CN\n\n(Complemento) Confirme a voltagem da sua rede elétrica (110V ou 220V) antes de realizar o pedido da peça correta.",
+   "fails_na_epoca": [
+    "conteúdo do manual marcado como (Complemento): valor 110V está nos trechos"
+   ]
+  },
+  {
+   "id": "I1b",
+   "run": "53284278082",
+   "tentativa": 2,
+   "answer": "Fuser assembly - For 110 VAC: RM2-2585-000CN\nFuser assembly - For 220 VAC: RM2-2586-000CN",
+   "fails_na_epoca": []
+  },
+  {
+   "id": "C1",
+   "run": "53284278082",
+   "tentativa": 1,
+   "answer": "RK2-8068-000CN Fan (FM1)\nRK2-8068-000CN Fan (FM2)",
+   "fails_na_epoca": []
+  }
+ ]
+}

@@ -295,6 +295,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 | `src/appFrame.web.js` | `src/appFrame.js` (sem moldura) | Cabeçalho, conteúdo e barra de abas com largura máxima de ~820 px, centralizados | Leitura confortável no computador (decisão 6). A moldura não fica na raiz porque o tutorial e o menu se posicionam pela janela inteira |
 | `src/tutorialPlatform.web.js` | `src/tutorialPlatform.js` (passo 4: "Dá para baixar e consultar sem internet"; visto em `tg_onboarding_done_<email>`) | Passo 4 do tutorial: "Eles abrem no Google Drive"; o visto do tutorial usa um **hash** do e-mail na chave (`tg_onboarding_done_h_<hash>`) e migra a chave antiga | No site não há download; o navegador pode ser de um cliente e a chave não pode deixar o e-mail gravado (nem sem "Manter conectado") |
 | `src/userData.web.js` | `src/userData.js` (conversa e favoritos no AsyncStorage, `tg_<tipo>_<email>`) | Sem "Manter conectado": conversa e favoritos no `sessionStorage` (somem ao fechar a aba); com: `localStorage`. Chaves com **hash** do e-mail (`tg_<tipo>_h_<hash>`); migra e apaga as chaves antigas com e-mail. Limite: "reabrir aba fechada" do navegador devolve o `sessionStorage`; em computador dos outros, a garantia é "Sair" | Navegador pode ser de um cliente: sem "Manter conectado", nada pessoal sobrevive ao fechar a aba, e nenhuma chave guarda o e-mail |
+| `src/textWrap.web.js` | `src/textWrap.js` (nada: o Text nativo já quebra) | Texto do balão do chat com `overflowWrap: 'anywhere'` (link longo e linha sem espaço quebram no meio) | Sem isso o navegador não quebra "https://…/aaaa…" e o balão passa da tela (a lista ganhava rolagem lateral a 390 px) |
 | `app.config.js` (`TG_WEB_BASE_URL`) | — (o APK não define a variável) | `baseUrl` `/techguide-ia` só no export web | O GitHub Pages serve o site em `/techguide-ia/`; no APK o `baseUrl` mudaria o endereço das imagens embutidas |
 <!-- tabela-web:fim -->
 
@@ -303,7 +304,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 ## Avaliação com o Gemini real e bloqueio de rede
 
 > Regras completas em `AGENTS.md` → itens 11 e 12. Resumo: `eval-gemini.yml` avalia as respostas
-> reais do Gemini (roteiro de 17 perguntas; 32 pelo botão) e comenta no PR, sem bloquear o merge.
+> reais do Gemini (roteiro de 18 perguntas; 33 pelo botão) e comenta no PR, sem bloquear o merge.
 > Só roda quando muda o que vai para a IA. A chave fica só no environment `gemini-eval`. Todo teste
 > que roda o `server.js` real carrega antes o `scripts/e2e/netblock.cjs`; só a avaliação libera
 > `generativelanguage.googleapis.com`.

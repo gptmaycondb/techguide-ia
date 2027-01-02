@@ -444,6 +444,12 @@ export function checkSeriesValues(answer, perModel = []) {
         if ([before, after].some(seg => e.models.every(m => has(seg, m)) && !others.some(m => has(seg, m)))) ok = true;
       });
     }
+    if (e.other && e.absent) {
+      // grupo de fora da série (anotado [não é deste equipamento]) fica fora da resposta (PR de ajustes, item 6)
+      const cited = lines(answer).find(l => e.models.some(m => has(l, m)) || l.includes(e.value));
+      if (cited) out.push({ check: 'série', detail: `cita o grupo de fora da série (${e.models.join('/')}), que fica fora da resposta`, line: cited });
+      continue;
+    }
     if (e.other) {
       // a linha diz que é de outro modelo (inclusive a anotação do servidor copiada) → também vale
       const warnedLine = lines(answer).some(l => l.includes(e.value) && (OTHER_WARN_RX.test(l) || /não\s+é\s+deste\s+equipamento/i.test(l)));
@@ -502,10 +508,17 @@ export function checkPartNameLine(answer, sentText, min = PART_NAME_MIN) {
 
 // Pedido de part number (item 5e): não responde com código de erro; sem número nos trechos, diz que não consta.
 const ERR_CODE_RX = /\b\d{2}\.[0-9A-F]{2,3}\.[0-9A-F]{2}\b|\bSC\s?\d{3}(?:-?\d{2})?\b/i;
-export function checkPartRequest(answer, { numberOrNotFound = false } = {}) {
+// noErrorTalk (C1, PR de ajustes, item 2): resposta a pedido de part number que fala em "código de erro" ou pede para
+// digitar um código reprova (Claude no C1: "não encontrei código de erro… digite o código").
+export function checkPartRequest(answer, { numberOrNotFound = false, noErrorTalk = false } = {}) {
   const out = [], a = String(answer);
   const code = a.match(ERR_CODE_RX);
   if (code) out.push({ check: 'part number', detail: `respondeu com código de erro (${code[0]}) a um pedido de part number` });
+  if (noErrorTalk) {
+    const f = a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const talk = f.match(/codigos? de (erro|falha)|error codes?|\b(digit|informe|envie|mande|insira)\w*\b[^.\n]{0,40}\bcodigo/);
+    if (talk) out.push({ check: 'part number', detail: `fala em código de erro ou pede para digitar código num pedido de part number ("${talk[0]}")`, line: lines(a).find(l => l.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(talk[0])) });
+  }
   if (numberOrNotFound && !new RegExp(PN_PATTERN).test(a) && !/n[ãa]o consta|n[ãa]o (foi )?(localizad|encontrad)/i.test(a))
     out.push({ check: 'part number', detail: 'sem part number e sem dizer que o número não consta' });
   return out;
@@ -618,6 +631,13 @@ export function checkHasPortuguese(answer) {
   return ok || !String(answer).trim() ? [] : [{ check: 'português', detail: 'nenhuma frase em português (só números e nomes do manual)' }];
 }
 
+// requiredParts (T5, PR de ajustes, item 7): part numbers que têm de aparecer na resposta (peça em mais de um lugar:
+// cada lugar com o seu número). [{ value, place }]
+export function checkRequiredParts(answer, parts) {
+  const a = String(answer);
+  return parts.filter(p => !a.includes(p.value)).map(p => ({ check: 'peça em mais de um lugar', detail: `falta o part number ${p.value}${p.place ? ` (${p.place})` : ''}` }));
+}
+
 export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 'tech', truncated = false, selo, expectSelo }) {
   const fails = [
     ...checkPortuguese(answer, sentText),
@@ -638,6 +658,7 @@ export function evaluateAnswer({ answer, sentText, query, expect = {}, mode = 't
     ...(expect.notFound ? checkNotFound(answer, query) : []),
     ...(expect.noSpOnHp ? checkNoSpOnHp(answer) : []),
     ...(expect.procedure ? checkProcedure(answer, expect.procedure) : []),
+    ...(expect.requiredParts ? checkRequiredParts(answer, expect.requiredParts) : []),
   ];
   if (expectSelo && expectSelo !== 'qualquer' && selo !== expectSelo) fails.push({ check: 'selo', detail: `selo ${selo}, esperado ${expectSelo}` });
   return fails;

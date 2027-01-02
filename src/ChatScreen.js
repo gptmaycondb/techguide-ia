@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { searchManualForChatDetailed, preparePartIndex, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
-import { assembleChatContext, resolveSearchQuery, courtesyReply } from './chatPrompt';
+import { assembleChatContext, resolveSearchQuery, courtesyReply, offlineChunkText } from './chatPrompt';
 import {
   loadModel, loadEmbeddings, unloadEmbeddings,
   isModelReady, semanticSearchManual, purgeModelCache,
@@ -24,6 +24,7 @@ import { createScrollScheduler, withDraft, messageItemProps } from './chatView';
 import { timers } from './timers';
 import { batchedUpdates } from './batch';
 import { appAlert } from './appAlert';
+import { textWrap } from './textWrap';
 import * as Clipboard from 'expo-clipboard';
 
 const AUTH_REQUIRED_MESSAGE = 'Sessão expirada, faça login novamente.';
@@ -157,7 +158,7 @@ const MessageItem = memo(function MessageItem({ item, manual, copied, onCopy, on
       <View style={[styles.avatar, isUser ? styles.avatarUser : styles.avatarAi]}>
         <Text style={[styles.avatarText, { color: isUser ? C.accent : C.accent2 }]}>{isUser ? 'EU' : (manual.brand === 'ricoh' ? 'RC' : 'HP')}</Text>
       </View>
-      <View style={{ flex: 1 }}>
+      <View style={styles.msgBody}>
         <View style={[styles.bubble,
           isUser ? styles.bubbleUser : styles.bubbleAi,
           item.isError && { backgroundColor: C.dangerSurface, borderColor: C.dangerBorder },
@@ -165,7 +166,7 @@ const MessageItem = memo(function MessageItem({ item, manual, copied, onCopy, on
         ]}>
           <Text
             selectable
-            style={[styles.bubbleText, item.isError && { color: C.error }]}
+            style={[styles.bubbleText, textWrap, item.isError && { color: C.error }]}
           >
             {item.streaming ? item.text + '▌' : item.text}
           </Text>
@@ -364,7 +365,7 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
 
     if (!isOnline) {
       const offlineText = foundInManual
-        ? 'Modo offline — Trechos encontrados:\n\n' + chunks.map((c,i) => `[${i+1}] ${c.substring(0,1000)}${c.length>1000?'...':''}`).join('\n\n')
+        ? 'Modo offline — Trechos encontrados:\n\n' + chunks.map((c,i) => `[${i+1}] ${offlineChunkText(c)}`).join('\n\n')
         : 'Modo offline — Nenhum resultado encontrado. Conecte-se para usar a IA.';
       setMessages(m => [...m, { id: Date.now()+1, role: 'ai', text: offlineText, source: 'Manual (offline)', offline: true, fromManual: foundInManual, streaming: false }]);
       setLoading(false);
@@ -556,7 +557,9 @@ const styles = StyleSheet.create({
   welcomeHint: { color: C.muted, fontSize: 11, marginTop: 6 },
   suggBtn: { width: '100%', backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 12 },
   suggText: { color: C.dim, fontSize: 13 },
-  msgRow: { flexDirection: 'row', gap: 8 },
+  // maxWidth + minWidth 0: link longo não estica a linha além da tela (PR de ajustes, item 1; no site, textWrap.web.js)
+  msgRow: { flexDirection: 'row', gap: 8, maxWidth: '100%' },
+  msgBody: { flex: 1, minWidth: 0 },
   msgRowUser: { alignSelf: 'flex-end', flexDirection: 'row-reverse' },
   msgRowAi: { alignSelf: 'flex-start' },
   avatar: { width: 28, height: 28, borderRadius: 7, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },

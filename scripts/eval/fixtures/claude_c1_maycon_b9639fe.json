@@ -1,0 +1,11 @@
+{
+ "_fonte": "Teste do Maycon no Claude (b9639fe), E52645 \"Qual o código do cooler?\". Só temos os pedaços que o Maycon reportou (começo, as 2 linhas Fan e o fim, cortados com \"…\"); não é o texto inteiro. Usado no PR de ajustes, ajuste D: tem de reprovar por falar em código de erro.",
+ "respostas": [
+  {
+   "id": "C1",
+   "ia": "claude",
+   "commit": "b9639fe",
+   "answer": "Não há um código de erro relacionado a 'cooler' nos trechos…\nFan (FM1): RK2-8068-000CN\nFan (FM2): RK2-8068-000CN\nSe está vendo um código de erro no painel, por favor digite-o…"
+  }
+ ]
+}

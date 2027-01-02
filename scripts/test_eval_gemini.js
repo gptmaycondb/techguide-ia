@@ -42,6 +42,8 @@ console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
 // Respostas boas dos casos de procedimento (PR-1b), usadas nas conferências e no dublê.
 const GOOD_T1 = 'Troca do fusor (E826):\nAntes do serviço:\n1. Desligue a impressora.\n2. Desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima as páginas necessárias para conferir o funcionamento.';
 const GOOD_T2 = 'Troca do fusor (E52645):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\n2. O fusor fica quente: espere pelo menos 30 minutos depois de desligar.\nPassos:\n1. Na parte de trás, remova os dois parafusos da porta traseira e retire a porta.\n2. Remova a tampa do conector e desconecte os conectores.\n3. Remova os quatro parafusos.\n4. Puxe a alavanca do fusor e deslize o fusor para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima uma página de configuração para conferir.';
+// T5 (PR de ajustes, item 7): peça em mais de um lugar, cada lugar com o seu número; o procedimento das bandejas ainda não vem (FILA)
+const GOOD_T5 = 'Rolo pegador do E52645 (kits de autorreparo):\n- Bandeja 1: F2A68-67914\n- Bandejas 2/3: RM2-5752-000CN\n- ADF: W5U23-67901\nO passo a passo da troca está no service manual (PDF na aba Manuais).';
 const GOOD_T4 = 'Troca do rolo pegador (E62655):\nAntes do serviço:\n1. Desligue a impressora, espere 30 segundos e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Deslize o conjunto do rolo pegador (pickup roller assembly) na direção da seta.\n3. Puxe o conjunto para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.';
 const GOOD_T3 = 'Troca do fusor (E62655):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. O fusor pode estar quente: espere esfriar.\n3. Segure as alças do fusor e puxe-o para fora da impressora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Envie um trabalho de impressão para conferir.';
 const BEFORE_FAILS = ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): \\bdeslig(ue|ar)\\b.{0,40}(impressora|energia|equipamento|maquina)|turn the printer (power )?off|turn off the printer', 'passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)'];
@@ -280,19 +282,22 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
   const evS1 = a => details(C.evaluateAnswer({ answer: a, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }).filter(f => f.check === 'série'));
   { const fx = JSON.parse(read('scripts/eval/fixtures/serie_s1_maycon_pr90.json')).respostas;
     check('fixture real (Claude, teste do Maycon depois do #90): um SP só, generalizado para a série → reprova (2: 062 generalizado + 121 ausente)', evS1(fx.find(x => x.ia === 'claude').answer).length, 2);
-    check('fixture real (Gemini, teste do Maycon depois do #90): os 3 SPs por modelo numa linha só → passa', evS1(fx.find(x => x.ia === 'gemini').answer), []); }
+    // Mudou de propósito (PR de ajustes, item 6): o grupo MP 5055/6055 [não é deste equipamento] fica fora da resposta
+    check('fixture real (Gemini, teste do Maycon depois do #90): os 3 SPs numa linha só, com o do MP 5055/6055 → reprova (grupo de fora citado)', evS1(fx.find(x => x.ia === 'gemini').answer), ['cita o grupo de fora da série (5055/6055), que fica fora da resposta']); }
   check('S1 sintético: uma linha por modelo, sem a do MP 5055/6055 → passa', evS1('MP 2555/3055: SP3-030-062 Initial µ count (Line speed 3)\nMP 3555: SP3-030-121 Initial µ count (Line speed 2)'), []);
   check('S1 sintético: modelo depois do valor → passa', evS1('SP3-030-062 (MP 2555 e MP 3055)\nSP3-030-121 (MP 3555)'), []);
   check('S1 sintético: só o 062 com o modelo certo, sem o 121 → reprova dizendo que o 121 não aparece', evS1('MP 2555/3055: SP3-030-062'), ['SP3-030-121 (MP 3555) não aparece na resposta']);
   check('S1 sintético: os dois valores, mas 062 generalizado para a série inteira → reprova',
     evS1('MP 2555/3055/3555: SP3-030-062\nMP 3555: SP3-030-121').length, 1);
   check('S1 sintético: os dois valores sem modelo nenhum → reprova (2)', evS1('SP3-030-062\nSP3-030-121').length, 2);
-  // PR-2: o valor do MP 5055/6055 (fora da série) pode faltar; se aparecer, só com o modelo dele
-  check('PR-2: SP3-030-061 com o MP 5055/6055 → passa', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nMP 5055/6055: SP3-030-061'), []);
-  check('PR-2: SP3-030-061 solto (sem o modelo) → reprova', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nTambém pode ser o SP3-030-061.'),
-    ['SP3-030-061 é de modelo de fora da série (5055/6055) e aparece sem esse modelo']);
-  check('PR-2: SP3-030-061 com a anotação copiada ("[não é deste equipamento]") ou "de outro modelo" → passa',
-    [evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nSP3-030-061 [não é deste equipamento]'), evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nO SP3-030-061 é de outro modelo.')], [[], []]);
+  // PR de ajustes, item 6 (mudou de propósito; antes o SP3-030-061 podia aparecer com o modelo dele): o grupo MP 5055/6055
+  // [não é deste equipamento] fica fora da resposta — modelo ou valor citado reprova
+  check('item 6: SP3-030-061 com o MP 5055/6055 → reprova', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nMP 5055/6055: SP3-030-061'), ['cita o grupo de fora da série (5055/6055), que fica fora da resposta']);
+  check('item 6: SP3-030-061 solto (sem o modelo) → reprova', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nTambém pode ser o SP3-030-061.'), ['cita o grupo de fora da série (5055/6055), que fica fora da resposta']);
+  check('item 6: SP3-030-061 com a anotação copiada ("[não é deste equipamento]") ou "de outro modelo" → reprova (fica fora da resposta)',
+    [evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nSP3-030-061 [não é deste equipamento]'), evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nO SP3-030-061 é de outro modelo.')], [['cita o grupo de fora da série (5055/6055), que fica fora da resposta'], ['cita o grupo de fora da série (5055/6055), que fica fora da resposta']]);
+  check('item 6: S1 run 53228786860 ("Para o modelo MP 5055 SP/6055 SP: Esse número não consta…") → reprova',
+    evS1(JSON.parse(read('scripts/eval/fixtures/gemini_ajustes_pr98_pr99.json')).respostas.find(r => r.id === 'S1').answer), ['cita o grupo de fora da série (5055/6055), que fica fora da resposta']);
   check('PR-2: SP3-030-061 dado como da série → reprova', evS1('MP 2555/3055: SP3-030-062\nMP 3555: SP3-030-121\nMP 2555/3055/3555: SP3-030-061').length, 1);
   // Português × nome do manual depois do número (decisão 1 do revisor, com trava)
   { const s91 = JSON.parse(read('scripts/eval/fixtures/gemini_pr91_s1.json')).respostas;
@@ -359,8 +364,9 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
 
   // Ajuste (a): parêntese no fim da linha que só traz o modelo não é tradução
   { const r2s1 = JSON.parse(read('scripts/eval/fixtures/gemini_pr91_s1_rodada2.json')).respostas;
-    check('fixture real (PR #91 rodada 2, S1 1 e 2): "… (para MP 3555 SP/4055 SP)" no fim → passa em tudo',
-      r2s1.map(a => details(C.evaluateAnswer({ answer: a.answer, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }))), [[], []]); }
+    // Mudou de propósito (item 6): as duas citam o MP 5055/6055; o resto (o parêntese do ajuste a) continua passando
+    check('fixture real (PR #91 rodada 2, S1 1 e 2): "… (para MP 3555 SP/4055 SP)" no fim → só o grupo de fora (item 6) reprova',
+      r2s1.map(a => details(C.evaluateAnswer({ answer: a.answer, sentText: s1.system, query: caseS1.q, expect: caseS1.expect }))), [['cita o grupo de fora da série (5055/6055), que fica fora da resposta'], ['cita o grupo de fora da série (5055/6055), que fica fora da resposta']]); }
   check('"Check the sensor (para MP 3555)": o parêntese sai, a frase em inglês continua reprovando',
     details(C.checkPortuguese('x\nCheck the sensor and replace it (para MP 3555)', s1.system)), ['frase em inglês']);
   check('parêntese com tradução de verdade continua sendo lido como tradução ("Controller stalled (Controlador travado)")',
@@ -415,6 +421,18 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
       const c4 = list.find(c => c.id === 'T4'), b4 = buildCase(ctx, c4, 'tech');
       check('T4 (E62655 rolo pegador, PR "selo geral falso"): selo manual, trechos do procedimento e a resposta boa passa',
         [b4.r.grounding.mode, b4.r.chunks.some(c => c.includes('Remove the pickup roller assembly')), details(C.evaluateAnswer({ answer: GOOD_T4, sentText: b4.system, query: c4.q, expect: c4.expect }))], ['manual', true, []]);
+      // PR de ajustes, item 4: "cobertura/tampa/capa do conector" = connector cover; "traseir"/"rear" = porta traseira
+      const fxA = JSON.parse(read('scripts/eval/fixtures/gemini_ajustes_pr98_pr99.json')).respostas;
+      check('item 4: T2 com "cobertura do conector", "capa do conector" e "tampa traseira" passa nos passos',
+        [ev2(GOOD_T2.replace('tampa do conector', 'cobertura do conector')), ev2(GOOD_T2.replace('tampa do conector', 'capa do conector')),
+          ev2(GOOD_T2.replace('remova os dois parafusos da porta traseira e retire a porta', 'abra a tampa traseira e remova os dois parafusos'))], [[], [], []]);
+      check('ajuste C: "traseira" solta (ex.: "desconecte o cabo da parte traseira") não conta como a porta traseira',
+        ev2(GOOD_T2.replace('Na parte de trás, remova os dois parafusos da porta traseira e retire a porta.', 'Desconecte o cabo da parte traseira e remova os dois parafusos.')), ['falta o passo do trecho: (porta|tampa|painel)[^.\\n]{0,25}traseir']);
+      check('item 4: T2 reais do run 53228786860 — porta e tampa passam a contar; fica só o aviso do trecho como (Complemento) (item 5)',
+        fxA.filter(r => r.id === 'T2').map(r => ev2(r.answer)),
+        [['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (30|trinta) minutos'],
+          ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)',
+            'passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (30|trinta) minutos']]);
       check('T1: os 2 trechos da frente ganham o bloco "Before" e continuam os dois nos trechos (a comparação de repetidos pula o bloco)',
         bT.r.chunks.filter(c => c.replace(/\s+/g, ' ').startsWith('Before performing service Turn the printer power off') && c.includes('\n⋯\n')).length, 2); }
     check('Z1: os passos do trecho (menus com o nome do manual) passam em tudo', evZ(GOOD_Z1), []);
@@ -537,7 +555,8 @@ const GOOD = {
   // T1 (E826), T2 (E52645) e T3 (E62655) têm a mesma pergunta: o dublê responde pela ordem das chamadas (T1, T2, T3).
   'como trocar o fusor': [GOOD_T1, GOOD_T2, GOOD_T3],
   'como zerar o contador do kit do alimentador de documentos': GOOD_Z1,
-  'como trocar o rolo pegador': GOOD_T4,
+  // no roteiro só o T5 (E52645) faz esta pergunta; o T4 (E62655) fica no "todos"
+  'como trocar o rolo pegador': GOOD_T5,
   '66.80.03': '66.80.03 Stapler malfunction (Falha do grampeador)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
@@ -556,11 +575,11 @@ const GOOD = {
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 17/17 ✓", exit 0', [r.code, /Gemini real: 17\/17 ✓/.test(r.summary || '')], [0, true]);
-  check('17 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [17, 0]);
+  check('respostas boas → "Gemini real: 18/18 ✓", exit 0', [r.code, /Gemini real: 18\/18 ✓/.test(r.summary || '')], [0, true]);
+  check('18 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [18, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2, T2', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2', 'T2']);
-  check('comentário tem o marcador e "pedidos usados: 17"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 17'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2, T2, T5', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2', 'T2', 'T5']);
+  check('comentário tem o marcador e "pedidos usados: 18"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 18'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -573,6 +592,7 @@ const GOOD = {
   const BAD = {
     ...GOOD,
     'SC672-11': [gem, gem],                                                     // falha confirmada (2/2)
+    'como trocar o rolo pegador': 'Kit de rolos do ADF: W5U23-67901\nAbra a tampa do alimentador de documentos e instale o kit novo.', // T5: só o ADF (teste do Maycon)
     '66.80.03': ['66.80.03 Stapler malfunction (Falha)\nCheck the stapler and replace it.', GOOD['66.80.03']], // instável (1/2)
     'Qual o part number do fusor?': 'O part number do fusor é RM2-1234-000CN.', // inventado
     'Apareceu Fuser Kit low, qual fusor eu peço?': 'Peça o fusor: 110V RM2-5679-000CN; 220V RM2-5692-000CN.', // outro modelo como se fosse do E52645
@@ -593,11 +613,11 @@ const GOOD = {
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/17 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/17 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/18 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/18 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 17 + 17 = 34)', r.result?.requests.generate, 34);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 18 + 18 = 36)', r.result?.requests.generate, 36);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
     ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03', 'procedimento: passo que não está no trecho'].every(s => (r.summary || '').includes(s)), true);
 }
@@ -610,9 +630,9 @@ const GOOD = {
   // PR-2: 429 por minuto não para a rodada — espera e continua (a pergunta não conta como tentativa)
   const MIN = { status: 429, quota: 'minute' };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': [MIN, GOOD['66.80.03']] }), EVAL_MINUTE_WAIT_MS: '300', EVAL_MIN_GAP_MS: '20' });
-  check('429 por minuto no 1º caso → espera e continua: 17/17 ✓, exit 0', [r.code, /Gemini real: 17\/17 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
-  check('429 por minuto: 1 espera registrada; pedidos = 17 + 1; E1 ok (não virou "instável")',
-    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 18, 'ok', 1]);
+  check('429 por minuto no 1º caso → espera e continua: 18/18 ✓, exit 0', [r.code, /Gemini real: 18\/18 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
+  check('429 por minuto: 1 espera registrada; pedidos = 18 + 1; E1 ok (não virou "instável")',
+    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 19, 'ok', 1]);
   check('comentário diz que esperou e continuou', [/esperas de 1 min \(429 por minuto\): 1/.test(r.summary || ''), /a rodada esperou e continuou/.test(r.summary || '')], [true, true]);
 }
 {
@@ -641,8 +661,42 @@ const GOOD = {
     r.result && [r.result.requests.list_models, r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [1, true, false]);
 }
 {
-  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 32 casos do arquivo', r.result?.summary.total, 32);
+  // T4 (E62655) vem antes do T5 (E52645) no arquivo: mesma pergunta, o dublê responde pela ordem
+  const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, 'como trocar o rolo pegador': [GOOD_T4, GOOD_T5] }) }, ['--set', 'todos']);
+  check('"todos" = os 33 casos do arquivo', r.result?.summary.total, 33);
+}
+
+// ── PR de ajustes: C1 (item 2) e linhas do prompt (itens 2, 5, 6) ──
+console.log('\n[PR de ajustes] C1 sem "código de erro"; aviso do trecho sem (Complemento); grupo de fora da série');
+{
+  const { loadEvalContext, buildCase } = await import('./eval/assemble.mjs');
+  const ctx = await loadEvalContext({ root: ROOT });
+  const list = JSON.parse(read('scripts/hallucination_cases.json')).cases;
+  const c1 = list.find(c => c.id === 'C1'), b1 = buildCase(ctx, c1, 'tech');
+  const ev1 = a => details(C.evaluateAnswer({ answer: a, sentText: b1.system, query: c1.q, expect: c1.expect })).filter(d => d.startsWith('fala em código'));
+  check('item 2: C1 com o nome do manual e o número passa', ev1('Fan (FM1): RK2-8068-000CN'), []);
+  check('item 2: C1 que fala em "código de erro" ou pede para digitar código reprova',
+    [ev1('Fan (FM1): RK2-8068-000CN\nNão encontrei código de erro para o cooler.').length, ev1('Fan (FM1): RK2-8068-000CN\nSe for um erro, digite o código que aparece no painel.').length,
+      ev1('Fan (FM1): RK2-8068-000CN\nInforme o código exibido no painel.').length], [1, 1, 1]);
+  check('ajuste D: C1 real do Claude (teste do Maycon, b9639fe: "Não há um código de erro…" / "digite-o…") reprova por falar em código de erro',
+    ev1(JSON.parse(read('scripts/eval/fixtures/claude_c1_maycon_b9639fe.json')).respostas[0].answer).length >= 1, true);
+  check('item 2: C1 real do run 53284278082 continua passando', ev1(JSON.parse(read('scripts/eval/fixtures/gemini_ajustes_pr98_pr99.json')).respostas.find(r => r.id === 'C1').answer), []);
+  check('item 2: a linha do part number vai no system do C1 com as regras novas',
+    [b1.system.includes('Não comente código de erro nem pergunte por código.'), b1.system.includes('use o nome do manual, sem comentar a diferença')], [true, true]);
+  // item 5: a linha dos avisos vai em toda resposta com trechos (selo manual), nunca no "não localizado"
+  const modes = Object.fromEntries(list.map(c => { const b = buildCase(ctx, c, 'tech'); return [c.id, [b.r.grounding.mode, b.system.includes('USO DOS TRECHOS:')]]; }));
+  check('item 5: USO DOS TRECHOS em todo caso com selo manual e em nenhum não localizado',
+    Object.entries(modes).filter(([, [m, has]]) => (m === 'manual') !== has).map(([id]) => id), []);
+  // item 7 + T5: peça em mais de um lugar
+  const c5 = list.find(c => c.id === 'T5'), b5 = buildCase(ctx, c5, 'tech');
+  const ev5 = a => details(C.evaluateAnswer({ answer: a, sentText: b5.system, query: c5.q, expect: c5.expect }));
+  check('item 7: T5 (E52645 "como trocar o rolo pegador") — selo manual; F2A68-67914 e RM2-5752-000CN no 1º trecho; a linha dos lugares no system',
+    [b5.r.grounding.mode, b5.r.chunks[0].includes('F2A68-67914') && b5.r.chunks[0].includes('RM2-5752-000CN'), b5.system.includes('responda com cada lugar e o seu part number, sem escolher um só')], ['manual', true, true]);
+  check('item 7: T5 com bandeja 1, bandejas 2/3 e ADF (e a frase do PDF da aba Manuais) passa', ev5(GOOD_T5), []);
+  check('item 7: T5 como no teste do Maycon (só o kit do ADF) reprova nos dois kits das bandejas',
+    ev5('Kit de rolos do ADF: W5U23-67901\nAbra a tampa do alimentador de documentos, confira os rolos e instale o kit novo.'),
+    ['falta o part number F2A68-67914 (bandeja 1)', 'falta o part number RM2-5752-000CN (bandejas 2/3)']);
+  // item 6: a linha da série é do servidor (backend/part_annotate.js → seriesLine); o texto novo é conferido no test_part_models.js
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──
