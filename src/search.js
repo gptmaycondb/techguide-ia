@@ -202,17 +202,26 @@ export function isErrorCodeChunk(text) {
   return ERROR_CHUNK_HEAD.test(text) || /\bRecommended action for (customers|call-center|onsite)/i.test(text);
 }
 
+// Selo (PR "selo geral falso"): searchManualForChatDetailed devolve também a EVIDÊNCIA — os trechos que a busca
+// achou pela peça (procedimento da peça; peça a até 60 caracteres de um part number) e não só por palavra. O selo
+// "● Manual" também vale quando um deles está entre os enviados (src/chatPrompt.js → assembleChatContext).
 export function searchManualForChat(query, searchKeys, brand) {
+  return searchManualForChatDetailed(query, searchKeys, brand).chunks;
+}
+export function searchManualForChatDetailed(query, searchKeys, brand) {
   const keys = [...new Set(searchKeys || [])];
+  const out = (chunks, evidence = []) => ({ chunks, evidence: evidence.filter(t => chunks.includes(t)) });
   const base = keys.flatMap(k => searchManual(query, k, 3));
   const groups = partGroupsIn(query, brand);
   const asksNumber = asksPartNumber(query);
   let kind = asksNumber || !brand ? null : procedureKind(query, brand);
   if (kind && kind !== 'reset' && procedureDone(query)) kind = null; // "Troquei a PCDU. Em qual SP…": a troca já foi feita
-  if (kind && (kind === 'reset' || procedureOnPart(query, brand))) return procedureSearch(query, keys, base, kind, searchTermsOf(groups));
-  if (kind || !groups.length) return base;
+  if (kind && (kind === 'reset' || procedureOnPart(query, brand))) {
+    return procedureSearch(query, keys, base, kind, searchTermsOf(groups), searchTermsOf(partGroupsIn(query, brand, { also: false })), brand);
+  }
+  if (kind || !groups.length) return out(base);
   const terms = searchTermsOf(groups);
-  if (!terms.length) return base;
+  if (!terms.length) return out(base);
   const volt = voltageOf(query);
   const expanded = query + ' ' + terms.join(' ');
   const qAll = scoringTerms(expanded);
@@ -225,16 +234,22 @@ export function searchManualForChat(query, searchKeys, brand) {
   // a peça pedida vem antes da peça do "also" (a correia do fusor antes do fusor; o fusor entra se a correia não tem número)
   const ownTerms = searchTermsOf(partGroupsIn(query, brand, { also: false }));
   const hasAlso = ownTerms.length < terms.length;
+  // desempate entre linhas da peça PEDIDA pelas palavras dela (sem as do "also"): "forward roller" no E62655 = o kit das
+  // bandejas (J8J70-67903), não o kit do ADF que empata na pontuação da peça
+  const qOwn = hasAlso ? scoringTerms(query + ' ' + ownTerms.join(' ')) : null;
   const part = new Map();
   for (const k of keys) {
     const prep = preparedChunks(k), chunks = searchData[k] || [];
     prep.forEach((p, i) => {
       const s = partScorePrepared(p, terms, volt, brand);
-      if (s > 0 && !part.has(chunks[i].t)) part.set(chunks[i].t, { part: s, own: hasAlso && ownTerms.length ? partScorePrepared(p, ownTerms, volt, brand) : 0, kw: scoreChunk(qAll, chunks[i]) });
+      if (s > 0 && !part.has(chunks[i].t)) {
+        const own = hasAlso && ownTerms.length ? partScorePrepared(p, ownTerms, volt, brand) : 0;
+        part.set(chunks[i].t, { part: s, own, kwOwn: own > 0 ? scoreChunk(qOwn, chunks[i]) : 0, kw: scoreChunk(qAll, chunks[i]) });
+      }
     });
   }
   const withPart = [...part.entries()].map(([text, v]) => ({ text, ...v }))
-    .sort((a, b) => b.own - a.own || b.part - a.part || b.kw - a.kw);
+    .sort((a, b) => b.own - a.own || b.part - a.part || b.kwOwn - a.kwOwn || (a.own > 0 && b.own > 0 ? 0 : b.kw - a.kw));
   const uniq = list => list.filter((t, i) => typeof t === 'string' && t && list.indexOf(t) === i);
   if (asksNumber) {
     // sem linha de tabela (Ricoh, ou peça sem número): o melhor trecho com os sinônimos; sem ele, a base
@@ -248,42 +263,74 @@ export function searchManualForChat(query, searchKeys, brand) {
       if (reserve && !ranked.slice(0, 3).includes(reserve)) ranked = [...ranked.slice(0, 2), reserve, ...ranked.slice(2)];
     }
     const front = ranked.length ? ranked.slice(0, 3) : [expandedBestText()].filter(Boolean);
-    return uniq([...front, ...base]);
+    return out(uniq([...front, ...base]), ranked.slice(0, 3));
   }
   const top = base.slice(0, PART_SLOT + 1);
   const head = base.slice(0, PART_SLOT);
   let slot = null;
   if (withPart.length) {
-    if (top.some(t => (part.has(t) ? part.get(t).part : 0) >= withPart[0].part)) return base;
+    // a peça pedida vem antes da do "also": com número da peça pedida, a base só basta se já tem a linha DELA
+    const byOwn = hasAlso && withPart[0].own > 0, pts = t => (part.has(t) ? (byOwn ? part.get(t).own : part.get(t).part) : 0);
+    if (top.some(t => pts(t) >= (byOwn ? withPart[0].own : withPart[0].part))) return out(base, top.filter(t => pts(t) > 0));
     const next = withPart.find(c => !head.includes(c.text));
     slot = next ? next.text : null;
   } else {
     const best = expandedBestText();
     if (best && !top.includes(best)) slot = best;
   }
-  return slot ? uniq([...head, slot, ...base.slice(PART_SLOT)]) : base;
+  const chunks = slot ? uniq([...head, slot, ...base.slice(PART_SLOT)]) : base;
+  return out(chunks, chunks.filter(t => part.has(t)));
 }
 
 // Procedimento: até 2 trechos do procedimento na frente, depois a base. Sem peça do dicionário, só o zerar
 // contador procura (pela frase de reset); troca/limpeza/ajuste sem peça ficam na busca de antes.
-function procedureSearch(query, keys, base, kind, terms) {
-  if (!terms.length && kind !== 'reset') return base;
+// A peça pedida vem antes da peça do "also" (o rolo pegador antes do kit de rolos). Sem procedimento achado, a
+// frente são até 2 trechos de tabela com o part number da peça (ou do "also"): a IA recebe o número da peça
+// (E52645 "como trocar o rolo pegador": os kits de rolos das bandejas) e o selo vale.
+function procedureSearch(query, keys, base, kind, terms, ownTerms = [], brand) {
+  const out = (chunks, evidence = []) => ({ chunks, evidence: evidence.filter(t => chunks.includes(t)) });
+  if (!terms.length && kind !== 'reset') return out(base);
+  const hasAlso = ownTerms.length > 0 && ownTerms.length < terms.length;
   const qAll = scoringTerms(query + ' ' + terms.join(' ') + ' ' + PROC_EN[kind]);
   const cands = [];
   for (const k of keys) {
     const folded = foldedChunks(k), chunks = searchData[k] || [];
     folded.forEach((f, i) => {
-      const s = procedureScore(f, kind, terms);
-      if (s > 0) cands.push({ text: chunks[i].t, proc: s, kw: scoreChunk(qAll, chunks[i]), key: k, i });
+      const d = {}, s = procedureScore(f, kind, terms, d);
+      if (s <= 0) return;
+      const own = hasAlso ? procedureScore(f, kind, ownTerms) : 0;
+      // procedimento só da peça do "also" (o kit de rolos na pergunta do rolo pegador): só o título do procedimento
+      // conta; a frase solta ("Install a new roller kit" numa ação recomendada) não é o procedimento
+      if (hasAlso && own === 0 && d.best < 5) return;
+      cands.push({ text: chunks[i].t, own, proc: s, kw: scoreChunk(qAll, chunks[i]), key: k, i });
     });
   }
-  if (!cands.length) return base;
-  cands.sort((a, b) => b.proc - a.proc || b.kw - a.kw);
+  if (!cands.length) return kind === 'reset' ? out(base) : partTableFront(keys, base, terms, ownTerms, hasAlso, brand, qAll);
+  cands.sort((a, b) => b.own - a.own || b.proc - a.proc || b.kw - a.kw);
   const front = [];
   for (const c of cands) { if (!front.some(f => f.text === c.text)) front.push(c); if (front.length >= PROC_FRONT) break; }
   const list = [...front.map(c => c.text), ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
   // só os trechos da frente do procedimento ganham o bloco "Before performing service" (decisão 3 do plano)
-  return list.map(t => { const c = front.find(f => f.text === t); return c ? withServiceBefore(c.key, c.i) : t; });
+  const chunks = list.map(t => { const c = front.find(f => f.text === t); return c ? withServiceBefore(c.key, c.i) : t; });
+  return out(chunks, chunks.slice(0, front.length));
+}
+
+// Procedimento sem procedimento achado: até 2 trechos de tabela com o part number da peça (peça pedida antes da do
+// "also"), depois a base. Sem tabela (Ricoh, peça sem número), a base, sem evidência.
+function partTableFront(keys, base, terms, ownTerms, hasAlso, brand, qAll) {
+  const seen = new Set(), rows = [];
+  for (const k of keys) {
+    const prep = preparedChunks(k), chunks = searchData[k] || [];
+    prep.forEach((p, i) => {
+      const s = partScorePrepared(p, terms, null, brand);
+      if (s > 0 && !seen.has(chunks[i].t)) { seen.add(chunks[i].t); rows.push({ text: chunks[i].t, own: hasAlso ? partScorePrepared(p, ownTerms, null, brand) : 0, part: s, kw: scoreChunk(qAll, chunks[i]) }); }
+    });
+  }
+  if (!rows.length) return { chunks: base, evidence: [] };
+  rows.sort((a, b) => b.own - a.own || b.part - a.part || b.kw - a.kw);
+  const front = rows.slice(0, PROC_FRONT).map(r => r.text);
+  const chunks = [...front, ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
+  return { chunks, evidence: front };
 }
 
 // Procedimento completo (PR "procedimento + µ"): os trechos do índice se sobrepõem, e o bloco "Before performing
@@ -463,7 +510,7 @@ export function hasRelevantContent(query, indexKey, minScore = 2) {
 // bullet nem stubs adicionados fora da extração textual (ex: Lote 1, PR-2).
 // Confirmado via APK diagnóstico (device Hermes): q=66.80.03, errorChunks=1,
 // hasRC=[false,false,false] → resultado correto é true.
-export function computeFoundInManual(errorChunks, chunks, hasRC) {
+export function computeFoundInManual(errorChunks, chunks, hasRC, evidence = false) {
   if (errorChunks.length > 0) return true;
-  return chunks.length > 0 && hasRC.some(Boolean);
+  return chunks.length > 0 && (hasRC.some(Boolean) || evidence === true);
 }

@@ -39,10 +39,15 @@ export function caseKeys(manual) {
 
 // A mesma busca do app (src/search.js → searchManualForChat, com o dicionário de peças da marca).
 export function keywordChunks(ctx, c, keys) {
+  return keywordSearch(ctx, c, keys).chunks;
+}
+// Com a evidência do selo (searchManualForChatDetailed), como o app. Raiz antiga: sem evidência.
+export function keywordSearch(ctx, c, keys) {
   const manual = manualOf(ctx, c);
   // raiz antiga (sem a função): a busca de antes, 3 por chave
-  if (typeof ctx.S.searchManualForChat !== 'function') return keys.flatMap(k => ctx.S.searchManual(c.q, k, 3));
-  return ctx.S.searchManualForChat(c.q, keys, manual && manual.brand);
+  if (typeof ctx.S.searchManualForChat !== 'function') return { chunks: keys.flatMap(k => ctx.S.searchManual(c.q, k, 3)), evidence: [] };
+  if (typeof ctx.S.searchManualForChatDetailed !== 'function') return { chunks: ctx.S.searchManualForChat(c.q, keys, manual && manual.brand), evidence: [] };
+  return ctx.S.searchManualForChatDetailed(c.q, keys, manual && manual.brand);
 }
 
 // systemPrompt = o que o app manda no campo "system"; system = + FORMAT_INSTRUCTION (o que a IA recebe).
@@ -51,6 +56,7 @@ export function buildCase(ctx, c, mode, manualChunks) {
   if (!manual) return null;
   const keys = caseKeys(manual);
   const basePrompt = manual.prompts?.[mode] || manual.prompts?.user || '';
-  const r = ctx.assemble({ query: c.q, searchKeys: keys, basePrompt, manualChunks: manualChunks ?? keywordChunks(ctx, c, keys), search: ctx.search });
+  const found = manualChunks ? { chunks: manualChunks, evidence: [] } : keywordSearch(ctx, c, keys);
+  const r = ctx.assemble({ query: c.q, searchKeys: keys, basePrompt, manualChunks: found.chunks, manualEvidence: found.evidence, search: ctx.search });
   return { manual, keys, r, systemPrompt: r.systemPrompt, system: r.systemPrompt + ctx.FORMAT_INSTRUCTION };
 }

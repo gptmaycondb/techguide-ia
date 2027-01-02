@@ -156,7 +156,7 @@ export function resolveErrorCodes(query, searchKeys, search) {
 }
 
 // mode: 'manual' (trechos sustentam) | 'code_not_found' | 'not_found'.
-// baseFound = computeFoundInManual(errorChunks, chunks, hasRC) de src/search.js.
+// baseFound = computeFoundInManual(errorChunks, chunks, hasRC, evidência) de src/search.js.
 export function decideGrounding({ baseFound, errorChunks, codeLookup }) {
   const { missing = [], baseFallback = [] } = codeLookup || {};
   if (missing.length > 0 && errorChunks.length === 0) {
@@ -221,7 +221,9 @@ export function buildSystemPrompt(basePrompt, grounding, chunks, query = '') {
 // injetado para manter este módulo sem assets. manualChunks = resultado bruto da busca
 // semântica on-device ou keyword (o ChatScreen decide qual).
 // query = o searchQuery de resolveSearchQuery (já com a herança, se houver).
-export function assembleChatContext({ query, searchKeys, basePrompt, manualChunks, search }) {
+// manualEvidence = trechos que a busca do chat achou pela peça (src/search.js → searchManualForChatDetailed): só contam
+// para o selo se, depois do corte, estão entre os enviados.
+export function assembleChatContext({ query, searchKeys, basePrompt, manualChunks, manualEvidence = [], search }) {
   const { searchErrorCode, hasRelevantContent, computeFoundInManual } = search;
   // searchErrorCode recebe todas as keys do modelo (cpmd + service + guia); isolamento
   // cross-model preservado pelo filtro com as keys do modelo, não por key única.
@@ -238,7 +240,7 @@ export function assembleChatContext({ query, searchKeys, basePrompt, manualChunk
   const chunks = mergeChunks(errorChunks, manualChunks.slice(0, MAX_MANUAL_CHUNKS).map(capChunk));
   const hasRC = searchKeys.map(k => hasRelevantContent(query, k));
   const grounding = decideGrounding({
-    baseFound: computeFoundInManual(errorChunks, chunks, hasRC),
+    baseFound: computeFoundInManual(errorChunks, chunks, hasRC, (manualEvidence || []).some(e => chunks.includes(capChunk(e)))),
     errorChunks,
     codeLookup,
   });

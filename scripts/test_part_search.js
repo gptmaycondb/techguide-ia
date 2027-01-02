@@ -31,7 +31,11 @@ check('HP: "gaveta 3" = Tray 3', ids('gaveta 3', 'hp'), ['tray_3']);
 check('Ricoh: "gaveta 1" = "bandeja 1" = "tray 1" = Tray 1', ['gaveta 1', 'bandeja 1', 'tray 1', 'gaveta 01'].map(q => ids(q, 'ricoh')), Array(4).fill(['tray_1']));
 check('Ricoh: "bandeja manual" = bypass, nunca a Tray 1', ['bandeja manual', 'bypass', 'bypass tray'].map(q => ids(q, 'ricoh')), Array(3).fill(['bandeja_manual']));
 check('HP: pegador, alimentação e separador são grupos separados (2B)', ['rolo pegador', 'rolo de alimentação', 'rolo separador', 'forward roller', 'reverse roller', 'separation pad', 'kit de rolos'].map(q => ids(q, 'hp')),
-  [['rolo_pegador'], ['rolo_alimentacao'], ['rolo_separador'], ['rolo_alimentacao'], ['rolo_separador'], ['rolo_separador'], ['kit_rolos']]);
+  [['rolo_pegador', 'kit_rolos'], ['rolo_alimentacao', 'kit_rolos'], ['rolo_separador', 'kit_rolos'], ['rolo_alimentacao', 'kit_rolos'], ['rolo_separador', 'kit_rolos'], ['rolo_separador', 'kit_rolos'], ['kit_rolos']]);
+// Mudou de propósito (PR "selo geral falso", decisão 1): na HP o rolo pegador, o de alimentação e o separador se trocam
+// dentro do kit de rolos ("Tray 1 roller kit (pickup/forward/reverse)"): os 3 procuram também o kit (also), depois da peça.
+check('HP: sem o "also", os 3 rolos continuam separados', ['rolo pegador', 'rolo de alimentação', 'rolo separador'].map(q => T.partGroupsIn(q, 'hp', { also: false }).map(g => g.id)),
+  [['rolo_pegador'], ['rolo_alimentacao'], ['rolo_separador']]);
 // Mudou de propósito (pedido do Maycon no levantamento do E52645): "roletes" vale para gavetas, ADF e bandeja manual.
 check('HP: "rolete"/"roletes" procura os 3 rolos, o kit de rolos, o kit do ADF e a bandeja manual', [ids('rolete', 'hp'), ids('roletes', 'hp')],
   Array(2).fill(['rolete', 'rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos', 'kit_rolos_adf', 'bandeja_manual']));
@@ -318,7 +322,7 @@ console.log('\n[procedimento] "como trocar o X": o trecho do procedimento contin
 const proc = [];
 for (const [eq, parts] of Object.entries(B.alvos)) for (const [id, rx] of Object.entries(B.procedimento.alvo)) {
   if (!parts[id]) continue;
-  const re = new RegExp(rx, 'i');
+  const re = new RegExp((B.procedimento.alvo_por_equipamento?.[eq] || {})[id] || rx, 'i');
   for (const term of groupOf('hp', id).terms) {
     const q = B.procedimento.modelo.replace('{t}', term);
     proc.push({ eq, q, before: oldChunks(eq, q).some(t => re.test(t)), after: newChunks(eq, q).some(t => re.test(t)) });
@@ -418,15 +422,67 @@ console.log('\n[semântica] desligada: nada é baixado; o modelo já baixado é 
     chat.includes('if (SEMANTIC_ENABLED) loadModel().catch(() => {});') && chat.includes('else purgeModelCache().catch(() => {});') &&
     chat.includes('if (!SEMANTIC_ENABLED) return undefined;') && (chat.match(/loadModel\(/g) || []).length === 1 && (chat.match(/loadEmbeddings\(/g) || []).length === 1, true);
   check('ChatScreen: busca semântica só com SEMANTIC_ENABLED; senão searchManualForChat(…, manual.brand)',
-    chat.includes('SEMANTIC_ENABLED && isModelReady()') && chat.includes('searchManualForChat(searchQuery, searchKeys, manual.brand)'), true);
+    chat.includes('SEMANTIC_ENABLED && isModelReady()') && chat.includes('searchManualForChatDetailed(searchQuery, searchKeys, manual.brand)'), true);
   const sem = read('src/semanticSearch.js');
   check('semanticSearch.js: purgeModelCache apaga o CACHE_DIR pelo semanticCache', sem.includes('return purgeSemanticCache(FileSystem, CACHE_DIR);'), true);
+}
+
+console.log('\n[selo geral falso] o selo também vale quando a busca achou a peça (procedimento ou part number), não só por palavra');
+{
+  const mode = (eq, q) => A.buildCase(ctx, { id: 'b', manual: eq, q }, 'tech').r.grounding.mode;
+  const keysOf = id => [...new Set(ctx.MANUALS.find(m => m.id === id).searchKeys)];
+  const det = (id, q) => ctx.S.searchManualForChatDetailed(q, keysOf(id), 'hp');
+  const SEVEN = [['hp_e826', 'como trocar o rolo pegador'], ['mfpe52645', 'como trocar o rolo pegador'], ['mfpe52645', 'como trocar o rolo separador'],
+    ['mfpe62655', 'como trocar o rolo de transferência'], ['mfpe62655', 'como trocar o rolo pegador'], ['mfpe62655', 'como trocar o rolo separador'], ['mfpe62655', 'como trocar a fonte']];
+  check('as 7 trocas que davam "não localizado" (manual em inglês, pergunta em português) → selo manual', SEVEN.map(([e, q]) => mode(e, q)), Array(7).fill('manual'));
+  check('searchManualForChat = searchManualForChatDetailed(...).chunks', SEVEN.every(([e, q]) => same(ctx.S.searchManualForChat(q, keysOf(e), 'hp'), det(e, q).chunks)), true);
+  const e826 = det('hp_e826', 'como trocar o rolo pegador');
+  check('E826 rolo pegador: os 2 da frente são o procedimento do roller kit (Tray 1 e Tray 2, 3) e são a evidência',
+    [/Removal and replacement: Tray 1 roller kit|Tray 2, 3 roller kit/.test(e826.chunks[0].replace(/\s+/g, ' ')), e826.evidence.length, e826.evidence.every(t => e826.chunks.slice(0, 2).includes(t))], [true, 2, true]);
+  const e52 = det('mfpe52645', 'como trocar o rolo pegador'), e52s = sent('mfpe52645', 'como trocar o rolo pegador');
+  check('E52645 rolo pegador (sem "Removal and replacement" dos rolos): a tabela com os kits vai na frente e é a evidência',
+    [['F2A68-67914', 'RM2-5752-000CN', 'J8H60-67903'].filter(p => e52s.some(t => t.includes(p))), e52.evidence.length > 0], [['F2A68-67914', 'RM2-5752-000CN', 'J8H60-67903'], true]);
+  check('E52645 rolo pegador: a frase solta do "also" ("Install a new roller kit", ação recomendada) não entra como procedimento',
+    e52.evidence.some(t => t.includes('Install a new roller kit')), false);
+  const e62 = det('mfpe62655', 'como trocar o rolo pegador');
+  check('E62655 rolo pegador: a peça pedida antes da do "also" (procedimento do pickup roller, não o do kit)', e62.chunks.slice(0, 2).every(t => /pickup roller/i.test(t)), true);
+  check('só palavra do dicionário na pergunta, sem trecho da peça, não vale: E52645 "gabinete" e "armário" continuam não localizados',
+    ['gabinete', 'armário'].map(q => mode('mfpe52645', q)), ['not_found', 'not_found']);
+  check('regra (b) apertada: nome da peça dentro de "(included in …)" não liga ao número (a mola não é a bandeja multipropósito)',
+    [T.partScore('Spring, compression (included in the multipurpose tray roller and separation pad kit) RU8-2935-000CN', T.searchTermsOf(T.partGroupsIn('bypass', 'hp')), null, 'hp'),
+      T.partScore('Multipurpose tray (Tray 1) pickup roller and separation pad F2A68-67914', T.searchTermsOf(T.partGroupsIn('bypass', 'hp')), null, 'hp') > 0], [0, true]);
+  const P = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
+  const asm = (chunks, ev) => P.assembleChatContext({ query: 'como trocar o xyzzy', searchKeys: ['e52645_guia'], basePrompt: '', manualChunks: chunks, manualEvidence: ev, search: ctx.search }).foundInManual;
+  check('evidência só conta se estiver entre os trechos enviados', [asm(['trecho A'], ['trecho A']), asm(['trecho A'], ['trecho B']), asm(['trecho A'], []), asm([], ['trecho A'])], [true, false, false, false]);
+  check('código de erro: "código não localizado" continua antes de tudo (N1 66.80.99 no E52645)', mode('mfpe52645', '66.80.99'), 'code_not_found');
+  check('Ricoh sem "also" novo: rolo pegador da Ricoh não procura kit', T.partGroupsIn('rolo pegador', 'ricoh').map(g => g.id), ['rolo_pegador']);
+  // Sem rede: o mesmo caminho (busca → selo → texto do modo offline do ChatScreen) num processo com o bloqueio de rede
+  const { spawnSync } = await import('child_process'); const { mkdtempSync, writeFileSync, existsSync } = await import('fs'); const { tmpdir } = await import('os');
+  const dir = mkdtempSync(resolve(tmpdir(), 'tg-selo-')), log = resolve(dir, 'net.log'), probe = resolve(dir, 'probe.mjs');
+  writeFileSync(probe, `const A = await import(${JSON.stringify(pathToFileURL(resolve(ROOT, 'scripts/eval/assemble.mjs')).href)});
+const ctx = await A.loadEvalContext({ root: ${JSON.stringify(ROOT)} });
+const out = {};
+for (const [eq, q] of [['hp_e826', 'como trocar o rolo pegador'], ['mfpe52645', 'como trocar o rolo pegador']]) {
+  const r = A.buildCase(ctx, { id: 'b', manual: eq, q }, 'tech').r;
+  // o mesmo texto do modo offline do ChatScreen (foundInManual → trechos; senão "Nenhum resultado encontrado")
+  const offline = r.foundInManual ? 'Modo offline — Trechos encontrados:\\n\\n' + r.chunks.map((c, i) => '[' + (i + 1) + '] ' + c.substring(0, 1000)).join('\\n\\n') : 'Modo offline — Nenhum resultado encontrado.';
+  out[eq] = { mode: r.grounding.mode, selo: r.foundInManual, kit: /roller kit/i.test(r.chunks.slice(0, 2).join(' ')), kits: ['F2A68-67914', 'RM2-5752-000CN', 'J8H60-67903'].filter(p => r.chunks.some(t => t.includes(p))).length, offline: offline.startsWith('Modo offline — Trechos encontrados:\\n\\n[1] ') };
+}
+process.stdout.write(JSON.stringify(out));`);
+  const env = { PATH: process.env.PATH, E2E_LOG: log, E2E_ALLOW_PORT: '1' };
+  const p = spawnSync(process.execPath, ['-r', resolve(ROOT, 'scripts/e2e/netblock.cjs'), probe], { env, encoding: 'utf8', maxBuffer: 1 << 24 });
+  let got = null; try { got = JSON.parse(p.stdout); } catch { got = { erro: (p.stderr || '').slice(-300) }; }
+  check('sem rede (netblock): E826 rolo pegador → procedimento do roller kit, selo manual, offline mostra os trechos',
+    got['hp_e826'] && [got['hp_e826'].mode, got['hp_e826'].selo, got['hp_e826'].kit, got['hp_e826'].offline], ['manual', true, true, true]);
+  check('sem rede (netblock): E52645 rolo pegador → tabela dos 3 kits, selo manual, offline mostra os trechos',
+    got['mfpe52645'] && [got['mfpe52645'].mode, got['mfpe52645'].selo, got['mfpe52645'].kits, got['mfpe52645'].offline], ['manual', true, 3, true]);
+  check('sem rede: nenhuma tentativa de sair (log do netblock vazio) e processo terminou bem', [existsSync(log) ? readFileSync(log, 'utf8').trim() : '', p.status], ['', 0]);
 }
 
 console.log('\n[fonte única] app, site e avaliador usam o mesmo dicionário e a mesma busca');
 {
   check('search.js importa o dicionário de partTerms.js', read('src/search.js').includes("from './partTerms.js';"), true);
-  check('avaliador (assemble.mjs) usa searchManualForChat com a marca do equipamento', read('scripts/eval/assemble.mjs').includes('ctx.S.searchManualForChat(c.q, keys, manual && manual.brand)'), true);
+  check('avaliador (assemble.mjs) usa searchManualForChat com a marca do equipamento', read('scripts/eval/assemble.mjs').includes('ctx.S.searchManualForChatDetailed(c.q, keys, manual && manual.brand)'), true);
   check('todo equipamento tem marca com dicionário', ctx.MANUALS.filter(m => !T.PART_GROUPS[m.brand]).map(m => m.id), []);
   check('padrão de part number do app = o do mapa (backend/part_models.json)', (await import(pathToFileURL(resolve(ROOT, 'src/partPattern.js')).href)).PN_PATTERN, JSON.parse(read('backend/part_models.json')).pnPattern);
   check('nenhum .web.js para a busca (site usa o mesmo search.js)', ['src/search.web.js', 'src/partTerms.web.js'].filter(f => { try { read(f); return true; } catch { return false; } }), []);

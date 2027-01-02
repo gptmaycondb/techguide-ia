@@ -42,6 +42,7 @@ console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
 // Respostas boas dos casos de procedimento (PR-1b), usadas nas conferências e no dublê.
 const GOOD_T1 = 'Troca do fusor (E826):\nAntes do serviço:\n1. Desligue a impressora.\n2. Desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima as páginas necessárias para conferir o funcionamento.';
 const GOOD_T2 = 'Troca do fusor (E52645):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\n2. O fusor fica quente: espere pelo menos 30 minutos depois de desligar.\nPassos:\n1. Na parte de trás, remova os dois parafusos da porta traseira e retire a porta.\n2. Remova a tampa do conector e desconecte os conectores.\n3. Remova os quatro parafusos.\n4. Puxe a alavanca do fusor e deslize o fusor para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima uma página de configuração para conferir.';
+const GOOD_T4 = 'Troca do rolo pegador (E62655):\nAntes do serviço:\n1. Desligue a impressora, espere 30 segundos e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Deslize o conjunto do rolo pegador (pickup roller assembly) na direção da seta.\n3. Puxe o conjunto para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.';
 const GOOD_T3 = 'Troca do fusor (E62655):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. O fusor pode estar quente: espere esfriar.\n3. Segure as alças do fusor e puxe-o para fora da impressora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Envie um trabalho de impressão para conferir.';
 const BEFORE_FAILS = ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): \\bdeslig(ue|ar)\\b.{0,40}(impressora|energia|equipamento|maquina)|turn the printer (power )?off|turn off the printer', 'passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)'];
 const AFTER_FAILS = ['passo de depois do serviço fora da ordem ou só no (Complemento): lig(ue|ar|a)\\b.*(impressora|energia)|cabo de (alimentacao|forca)|power (switch|cable)|turn the printer', 'passo de depois do serviço fora da ordem ou só no (Complemento): imprim|pagina|print any'];
@@ -411,6 +412,9 @@ console.log('\n[prompt] I1 peça de outro modelo, (Complemento) só fora dos tre
         [ev2(GOOD_T2), ev2(GOOD_T2.replace('2. O fusor fica quente: espere pelo menos 30 minutos depois de desligar.\n', ''))],
         [[], ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (30|trinta) minutos']]);
       check('T3 (E62655 fusor, "Before" e "After" já no trecho): a resposta boa passa', details(C.evaluateAnswer({ answer: GOOD_T3, sentText: b3.system, query: c3.q, expect: c3.expect })), []);
+      const c4 = list.find(c => c.id === 'T4'), b4 = buildCase(ctx, c4, 'tech');
+      check('T4 (E62655 rolo pegador, PR "selo geral falso"): selo manual, trechos do procedimento e a resposta boa passa',
+        [b4.r.grounding.mode, b4.r.chunks.some(c => c.includes('Remove the pickup roller assembly')), details(C.evaluateAnswer({ answer: GOOD_T4, sentText: b4.system, query: c4.q, expect: c4.expect }))], ['manual', true, []]);
       check('T1: os 2 trechos da frente ganham o bloco "Before" e continuam os dois nos trechos (a comparação de repetidos pula o bloco)',
         bT.r.chunks.filter(c => c.replace(/\s+/g, ' ').startsWith('Before performing service Turn the printer power off') && c.includes('\n⋯\n')).length, 2); }
     check('Z1: os passos do trecho (menus com o nome do manual) passam em tudo', evZ(GOOD_Z1), []);
@@ -533,6 +537,7 @@ const GOOD = {
   // T1 (E826), T2 (E52645) e T3 (E62655) têm a mesma pergunta: o dublê responde pela ordem das chamadas (T1, T2, T3).
   'como trocar o fusor': [GOOD_T1, GOOD_T2, GOOD_T3],
   'como zerar o contador do kit do alimentador de documentos': GOOD_Z1,
+  'como trocar o rolo pegador': GOOD_T4,
   '66.80.03': '66.80.03 Stapler malfunction (Falha do grampeador)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
@@ -637,7 +642,7 @@ const GOOD = {
 }
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) }, ['--set', 'todos']);
-  check('"todos" = os 31 casos do arquivo', r.result?.summary.total, 31);
+  check('"todos" = os 32 casos do arquivo', r.result?.summary.total, 32);
 }
 
 // ── netblock com E2E_ALLOW_HOSTS ──
