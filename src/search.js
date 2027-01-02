@@ -1,7 +1,7 @@
 import searchData from '../assets/search_index.json';
 import errorCodesData from '../assets/error_codes_index.json';
-import { extractErrorCodes, SERVICE_JOIN } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
-import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared } from './partTerms.js';
+import { extractErrorCodes, SERVICE_JOIN, SWAP_MARK, CHUNK_CAP } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
+import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared, ROLLER_GROUP_IDS, placeOf, adfRollerGroup, trayRollerGroup } from './partTerms.js';
 
 const SYNONYMS = {
   jam:'atolamento', jams:'atolamento', atolado:'atolamento', preso:'atolamento',
@@ -216,8 +216,17 @@ export function searchManualForChatDetailed(query, searchKeys, brand) {
   const asksNumber = asksPartNumber(query);
   let kind = asksNumber || !brand ? null : procedureKind(query, brand);
   if (kind && kind !== 'reset' && procedureDone(query)) kind = null; // "Troquei a PCDU. Em qual SP…": a troca já foi feita
+  // "rolo"/"rolo pegador" + ADF = kit de rolos do ADF (decisão 2 do PR "troca na limpeza"): "como trocar o rolo do ADF"
+  const adfRoll = kind && kind !== 'reset' ? adfRollerGroup(query, brand) : null;
+  if (adfRoll) return procedureSearch(query, keys, base, kind, searchTermsOf([adfRoll]), searchTermsOf([adfRoll]), brand, [adfRoll.id]);
+  // "rolo" + bandeja/gaveta sem outra peça = kit de rolos daquele lugar (acréscimo A): "como trocar o rolo da bandeja 3"
+  // Só quando o manual tem a seção de rolo desse lugar (E52645); sem ela (E826, E62655) a busca fica a de antes.
+  const trayRoll = kind && kind !== 'reset' && keys.some(k => procedureSections(k).some(x => x.roller && x.place === placeOf(query)))
+    ? trayRollerGroup(query, brand) : null;
+  if (trayRoll) return procedureSearch(query, keys, base, kind, searchTermsOf([trayRoll]), searchTermsOf([trayRoll]), brand, [trayRoll.id]);
   if (kind && (kind === 'reset' || procedureOnPart(query, brand))) {
-    return procedureSearch(query, keys, base, kind, searchTermsOf(groups), searchTermsOf(partGroupsIn(query, brand, { also: false })), brand);
+    return procedureSearch(query, keys, base, kind, searchTermsOf(groups), searchTermsOf(partGroupsIn(query, brand, { also: false })), brand,
+      partGroupsIn(query, brand, { also: false }).map(g => g.id));
   }
   if (kind || !groups.length) return out(base);
   const terms = searchTermsOf(groups);
@@ -287,7 +296,7 @@ export function searchManualForChatDetailed(query, searchKeys, brand) {
 // A peça pedida vem antes da peça do "also" (o rolo pegador antes do kit de rolos). Sem procedimento achado, a
 // frente são até 2 trechos de tabela com o part number da peça (ou do "also"): a IA recebe o número da peça
 // (E52645 "como trocar o rolo pegador": os kits de rolos das bandejas) e o selo vale.
-function procedureSearch(query, keys, base, kind, terms, ownTerms = [], brand) {
+function procedureSearch(query, keys, base, kind, terms, ownTerms = [], brand, ownIds = []) {
   const out = (chunks, evidence = []) => ({ chunks, evidence: evidence.filter(t => chunks.includes(t)) });
   if (!terms.length && kind !== 'reset') return out(base);
   const hasAlso = ownTerms.length > 0 && ownTerms.length < terms.length;
@@ -302,9 +311,12 @@ function procedureSearch(query, keys, base, kind, terms, ownTerms = [], brand) {
       // procedimento só da peça do "also" (o kit de rolos na pergunta do rolo pegador): só o título do procedimento
       // conta; a frase solta ("Install a new roller kit" numa ação recomendada) não é o procedimento
       if (hasAlso && own === 0 && d.best < 5) return;
-      cands.push({ text: chunks[i].t, own, proc: s, kw: scoreChunk(qAll, chunks[i]), key: k, i });
+      cands.push({ text: chunks[i].t, own, proc: s, best: d.best, kw: scoreChunk(qAll, chunks[i]), key: k, i });
     });
   }
+  // peça sem "Removal and replacement" (título, 5 pontos): a seção "Clean the …" que tira e põe a peça (PR "troca na limpeza")
+  const sec = sectionFront(query, keys, base, kind, terms, ownTerms, hasAlso, brand, qAll, ownIds, cands);
+  if (sec) return sec;
   if (!cands.length) return kind === 'reset' ? out(base) : partTableFront(keys, base, terms, ownTerms, hasAlso, brand, qAll);
   cands.sort((a, b) => b.own - a.own || b.proc - a.proc || b.kw - a.kw);
   const front = [];
@@ -313,6 +325,94 @@ function procedureSearch(query, keys, base, kind, terms, ownTerms = [], brand) {
   // só os trechos da frente do procedimento ganham o bloco "Before performing service" (decisão 3 do plano)
   const chunks = list.map(t => { const c = front.find(f => f.text === t); return c ? withServiceBefore(c.key, c.i) : t; });
   return out(chunks, chunks.slice(0, front.length));
+}
+
+// ── Troca dentro da limpeza (PR "troca na limpeza") ──────────────────────────
+// No service do E52645 os rolos das bandejas não têm "Removal and replacement": a troca está dentro das seções de limpeza
+// "Clean the Tray 1 roller and separation pad" (Step 1 Remove the roller … Step 5 Install the roller) e "Clean the Tray
+// 2-X rollers" (NOTE "the procedure is correct for replacing the Tray 2 pickup and feed roller…"). Seção = título
+// "Clean the …" seguido de "Use the following procedure(s)" (o sumário não tem essa frase; "Step 3: Clean the …" é passo,
+// não seção), até o próximo título de seção. É de TROCA quando tira e põe a mesma coisa ("Step n: Remove the X" e
+// "Step n: Install the X") ou diz "correct for replacing". Peça da seção: rolos (título com roller(s)/separation pad);
+// "Tray 1", "Tray 2-X" e "document feeder" só dão o lugar.
+const SECTION_RX = /\bClean the ([^.]{3,90}?) Use the following procedures?\b/g;
+const SECTION_END_RX = /\bClean the (?:(?!Step \d)[^.]){3,90}? Use the following procedures?\b|\bSolve [a-z ]{3,40} problems Review\b|\bRemoval and replacement: [^.]{1,80}?\bLearn\b/g;
+// "Step 3: Clean the …" é passo e "Figure 4-150 Clean the rollers and pad" é legenda: nenhum dos dois abre nem fecha seção
+const isStepTitle = (text, at) => /(Step \d+:|Figure \d+-\d+)\s*$/.test(text.slice(Math.max(0, at - 16), at));
+const sectionsByKey = {};
+// Trechos seguidos do índice se sobrepõem: o fim de a é o começo de b. Procura o ponto em que o resto de a é o começo de b
+// (o começo de b pode aparecer antes em a: "CAUTION: When handling the roller assembly…" se repete na seção).
+function joinOverlap(a, b) {
+  const head = b.slice(0, 60);
+  for (let k = a.indexOf(head); k >= 0; k = a.indexOf(head, k + 1)) if (b.startsWith(a.slice(k))) return a.slice(0, k) + b;
+  const k = a.lastIndexOf(head);
+  return k >= 0 ? a.slice(0, k) + b : a + ' ' + b;
+}
+function sectionEnd(text, from) {
+  SECTION_END_RX.lastIndex = from;
+  let m;
+  while ((m = SECTION_END_RX.exec(text))) if (!isStepTitle(text, m.index)) return m.index;
+  return -1;
+}
+export function procedureSections(key) {
+  if (sectionsByKey[key]) return sectionsByKey[key];
+  const n = (searchData[key] || []).map(c => String(c.t).replace(/\s+/g, ' ').trim());
+  const out = [], seen = new Set();
+  n.forEach((t, i) => {
+    SECTION_RX.lastIndex = 0;
+    let m;
+    while ((m = SECTION_RX.exec(t))) {
+      const title = 'Clean the ' + m[1];
+      if (isStepTitle(t, m.index) || /\bStep \d+:/.test(m[1]) || seen.has(title)) continue;
+      let text = t.slice(m.index), j = i, end = sectionEnd(text, title.length);
+      while (end < 0 && j + 1 < n.length && j < i + 4) { j++; text = joinOverlap(text, n[j]); end = sectionEnd(text, title.length); }
+      text = (end < 0 ? text : text.slice(0, end)).trim();
+      const objs = verb => new Set([...text.matchAll(new RegExp(`Step \\d+: ${verb} the ([a-z]+(?: [a-z]+)?)`, 'g'))].map(x => x[1]));
+      const rem = objs('Remove'), ins = objs('Install');
+      const swap = [...rem].some(o => ins.has(o)) || /\bcorrect for replacing\b/.test(text);
+      const place = /\bTray 1\b/.test(title) ? 'tray1' : /\bTray 2/.test(title) ? 'tray2' : /\bdocument feeder\b/i.test(title) ? 'adf' : null;
+      seen.add(title);
+      out.push({ key, title, text, from: i, to: j, swap, place, roller: /\b(rollers?|separation pad)\b/i.test(title) });
+    }
+  });
+  return (sectionsByKey[key] = out);
+}
+// A seção em até 2 trechos de CHUNK_CAP; na troca, o título vai com a marca SWAP_MARK (o offline a tira).
+export function sectionPieces(sec, swap) {
+  const mark = swap ? SWAP_MARK : '', body = sec.text.slice(sec.title.length);
+  const head1 = sec.title + mark;
+  if (head1.length + body.length <= CHUNK_CAP) return [head1 + body];
+  let cut = body.lastIndexOf('. ', CHUNK_CAP - head1.length);
+  cut = cut < 0 ? CHUNK_CAP - head1.length : cut + 1;
+  return [head1 + body.slice(0, cut), `${sec.title} (continuação)${mark} ${body.slice(cut).trim()}`];
+}
+// Troca/limpeza de rolo: com lugar na pergunta, só a seção desse lugar; sem lugar, as das bandejas (bandeja 1 e 2-X; o ADF
+// vai só com o número da tabela). Na troca, só quando a peça pedida não tem título "Removal and replacement" (E826 e
+// E62655 têm: nada muda). Depois das seções, a melhor tabela com o part number (os kits de cada lugar), depois a base.
+const PLACE_ORDER = ['tray1', 'tray2'];
+function sectionFront(query, keys, base, kind, terms, ownTerms, hasAlso, brand, qAll, ownIds, cands) {
+  if (kind !== 'replace' && kind !== 'clean') return null;
+  if (!ownIds.some(id => ROLLER_GROUP_IDS.has(id))) return null;
+  // R&R da peça (rolo) pedida: "Removal and replacement: Tray 1 roller kit" (E826), "… pickup roller assembly" (E62655).
+  // Só os termos de rolo contam (o R&R da bandeja 2 não é dos rolos) e trecho de dentro da própria seção não conta
+  // ("Use the following procedure to remove the separation pad assembly" é passo da seção de limpeza).
+  const all = keys.flatMap(k => procedureSections(k));
+  const inSection = c => all.some(s => s.key === c.key && c.i >= s.from && c.i <= s.to);
+  const ownRoller = searchTermsOf(partGroupsIn(query, brand, { also: false }).filter(g => ROLLER_GROUP_IDS.has(g.id)));
+  const rollerTerms = ownRoller.length ? ownRoller : ownTerms; // "rolo da bandeja 3": os termos do kit de rolos
+  if (kind === 'replace' && rollerTerms.length && cands.some(c => {
+    if (inSection(c)) return false;
+    const d = {}; procedureScore(foldText(c.text), kind, rollerTerms, d); return d.best >= 5;
+  })) return null;
+  const place = placeOf(query);
+  const secs = all.filter(s => s.roller && (kind === 'clean' || s.swap)
+    && (place ? s.place === place : PLACE_ORDER.includes(s.place)))
+    .sort((a, b) => PLACE_ORDER.indexOf(a.place) - PLACE_ORDER.indexOf(b.place));
+  if (!secs.length) return null;
+  const pieces = secs.flatMap(s => sectionPieces(s, kind === 'replace'));
+  const table = partTableFront(keys, [], terms, ownTerms, hasAlso, brand, qAll).chunks.slice(0, 1);
+  const chunks = [...pieces, ...table, ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
+  return { chunks, evidence: [...pieces, ...table] };
 }
 
 // Procedimento sem procedimento achado: até 2 trechos de tabela com o part number da peça (peça pedida antes da do

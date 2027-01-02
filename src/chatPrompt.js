@@ -27,9 +27,14 @@ export function capChunk(text) {
 
 // Modo offline (ChatScreen): o limite por trecho (1000 caracteres) vale só para o CORPO, depois da marca "⋯"; o bloco
 // "antes do serviço" (desligar, tirar o cabo, esperar o fusor esfriar) aparece inteiro (PR de ajustes, item 3).
+// Seção de troca dentro da limpeza (src/search.js → sectionFront): na pergunta de troca, o título de limpeza vai para a IA
+// com esta marca (ajuste B do revisor), para ela não dizer que o manual só tem limpeza nem pôr o passo de limpar na troca.
+// Só no texto para a IA: o modo offline mostra o trecho sem a marca.
+export const SWAP_MARK = ' [troca: use os passos de tirar e pôr; pule o de limpar]';
+
 export const OFFLINE_CHUNK_LIMIT = 1000;
 export function offlineChunkText(text, limit = OFFLINE_CHUNK_LIMIT) {
-  const s = String(text), i = s.indexOf(SERVICE_JOIN);
+  const s = String(text).split(SWAP_MARK).join(''), i = s.indexOf(SERVICE_JOIN);
   const head = i < 0 ? '' : s.slice(0, i + SERVICE_JOIN.length), body = i < 0 ? s : s.slice(i + SERVICE_JOIN.length);
   return head + body.substring(0, limit) + (body.length > limit ? '...' : '');
 }
@@ -229,7 +234,8 @@ export function partNumberInstruction(query) {
 export const TRECHO_WARNINGS_INSTRUCTION =
   '\nUSO DOS TRECHOS: aviso, cuidado, espera ou conferência que a resposta trouxer dos trechos (desligar, esperar 30 segundos, ' +
   'esperar o fusor esfriar, conferir a voltagem, ESD) vai sem (Complemento); (Complemento) é só para o que não está nos trechos. ' +
-  'Se os trechos trazem a peça pedida para mais de um lugar (bandeja 1, bandejas 2/3, ADF), responda com cada lugar e o seu part number, sem escolher um só.';
+  'Se os trechos trazem a peça pedida para mais de um lugar (bandeja 1, bandejas 2/3, ADF), responda com cada lugar e o seu part number, sem escolher um só; ' +
+  'lugar sem os passos nos trechos vai só com o part number e a sugestão de perguntar por ele (ex.: "como trocar os rolos do ADF").';
 
 export function buildSystemPrompt(basePrompt, grounding, chunks, query = '') {
   return (basePrompt || '') + buildContextBlock(grounding, chunks)

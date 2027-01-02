@@ -43,7 +43,10 @@ console.log('=== Avaliação com o Gemini real (sem chave, sem rede) ===\n');
 const GOOD_T1 = 'Troca do fusor (E826):\nAntes do serviço:\n1. Desligue a impressora.\n2. Desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Remova os quatro parafusos.\n3. Puxe o fusor para fora da impressora.\n4. Para instalar o novo fusor, faça os passos na ordem inversa.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima as páginas necessárias para conferir o funcionamento.';
 const GOOD_T2 = 'Troca do fusor (E52645):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\n2. O fusor fica quente: espere pelo menos 30 minutos depois de desligar.\nPassos:\n1. Na parte de trás, remova os dois parafusos da porta traseira e retire a porta.\n2. Remova a tampa do conector e desconecte os conectores.\n3. Remova os quatro parafusos.\n4. Puxe a alavanca do fusor e deslize o fusor para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Imprima uma página de configuração para conferir.';
 // T5 (PR de ajustes, item 7): peça em mais de um lugar, cada lugar com o seu número; o procedimento das bandejas ainda não vem (FILA)
-const GOOD_T5 = 'Rolo pegador do E52645 (kits de autorreparo):\n- Bandeja 1: F2A68-67914\n- Bandejas 2/3: RM2-5752-000CN\n- ADF: W5U23-67901\nO passo a passo da troca está no service manual (PDF na aba Manuais).';
+// PR "troca na limpeza": T5 (sem lugar) com os passos das duas bandejas e o ADF com o número; T6 (bandeja 2) e L1 (limpeza)
+const GOOD_T5 = "O rolo pegador do E52645 fica em 3 lugares, cada um com o seu kit:\nBandeja 1 — F2A68-67914, rolo e almofada de separação:\n1. Abra a porta do cartucho de toner.\n2. Solte as duas abas entre o colar e o rolo, gire o topo do rolo para fora e retire-o.\n3. Almofada de separação: passe a mola para a nova, alinhe com os trilhos e encaixe no suporte.\n4. Deslize o carro do rolo de volta ao centro do eixo (a trava estala).\n5. Encaixe os pinos do rolo novo nas fendas do suporte e gire-o para a impressora até as duas abas travarem.\n6. Feche a porta do cartucho de toner.\nBandejas 2/3 — RM2-5752-000CN:\n1. Puxe a bandeja até parar, levante a frente e retire-a.\n2. Segure a aba branca do suporte, deslize o conjunto para a esquerda e gire o lado direito para baixo para soltá-lo.\n3. No novo, o pino do atuador entra na fenda do braço atuador.\n4. Apoie a ponta esquerda no eixo com mola, empurre para a esquerda e gire a ponta direita para cima.\n5. Solte o eixo devagar até encaixar; empurre o atuador da bandeja: o conjunto deve subir e descer.\n6. Recoloque a bandeja.\nADF — W5U23-67901: para o passo a passo, pergunte \"como trocar os rolos do ADF\".\nNão toque na parte cinza esponjosa dos rolos.";
+const GOOD_T6 = "Troca do rolo pegador das bandejas 2/3 (RM2-5752-000CN):\nNão toque na parte cinza esponjosa dos rolos.\n1. Puxe a bandeja até parar, levante a frente e retire-a.\n2. Dentro da cavidade da bandeja, localize o conjunto de rolos.\n3. Segure a aba branca do suporte e deslize o conjunto para a esquerda (comprime o eixo com mola).\n4. Com o eixo comprimido, gire o lado direito do conjunto para baixo e para você e retire-o.\n5. No conjunto novo, o pino do atuador entra na fenda do braço atuador.\n6. Apoie a ponta esquerda no eixo com mola, empurre para a esquerda e gire a ponta direita para cima.\n7. Solte o eixo devagar até o lado direito encaixar no eixo de tração.\n8. Empurre e solte o atuador da bandeja: o conjunto deve subir e descer.\n9. Recoloque a bandeja.";
+const GOOD_L1 = "Limpeza do rolo da bandeja 1:\n1. Abra a porta do cartucho de toner.\n2. Solte as duas abas entre o colar e o rolo, gire o topo do rolo para fora e retire-o.\n3. Limpe o rolo e a almofada com um pano úmido sem fiapos, sem tocar nas partes esponjosas.\n4. Encaixe os pinos do rolo nas fendas do suporte e gire-o para a impressora até as duas abas travarem.\n5. Feche a porta do cartucho de toner.";
 const GOOD_T4 = 'Troca do rolo pegador (E62655):\nAntes do serviço:\n1. Desligue a impressora, espere 30 segundos e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. Deslize o conjunto do rolo pegador (pickup roller assembly) na direção da seta.\n3. Puxe o conjunto para fora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.';
 const GOOD_T3 = 'Troca do fusor (E62655):\nAntes do serviço:\n1. Desligue a impressora e desconecte o cabo de alimentação.\nPassos:\n1. Abra a porta direita.\n2. O fusor pode estar quente: espere esfriar.\n3. Segure as alças do fusor e puxe-o para fora da impressora.\nDepois do serviço:\n1. Conecte o cabo de alimentação e ligue a impressora.\n2. Envie um trabalho de impressão para conferir.';
 const BEFORE_FAILS = ['passo de antes do serviço ausente, fora da ordem ou só no (Complemento): \\bdeslig(ue|ar)\\b.{0,40}(impressora|energia|equipamento|maquina)|turn the printer (power )?off|turn off the printer', 'passo de antes do serviço ausente, fora da ordem ou só no (Complemento): (desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)'];
@@ -557,6 +560,8 @@ const GOOD = {
   'como zerar o contador do kit do alimentador de documentos': GOOD_Z1,
   // no roteiro só o T5 (E52645) faz esta pergunta; o T4 (E62655) fica no "todos"
   'como trocar o rolo pegador': GOOD_T5,
+  'como trocar o rolo pegador da bandeja 2': GOOD_T6,
+  'como limpar o rolo da bandeja 1': GOOD_L1,
   '66.80.03': '66.80.03 Stapler malfunction (Falha do grampeador)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC544-00': 'SC544-00 Fusing temperature error (Erro de temperatura de fusão)\nSolução:\n1. Desligue e ligue o equipamento.',
   'SC672-11': read('scripts/eval/fixtures/sc672_claude_2025-12-15.txt').split('\n').slice(0, 8).join('\n'),
@@ -575,11 +580,11 @@ const GOOD = {
 };
 {
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(GOOD) });
-  check('respostas boas → "Gemini real: 18/18 ✓", exit 0', [r.code, /Gemini real: 18\/18 ✓/.test(r.summary || '')], [0, true]);
-  check('18 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [18, 0]);
+  check('respostas boas → "Gemini real: 20/20 ✓", exit 0', [r.code, /Gemini real: 20\/20 ✓/.test(r.summary || '')], [0, true]);
+  check('20 pedidos de geração, 0 ListModels (pulado na avaliação)', r.result && [r.result.requests.generate, r.result.requests.list_models], [20, 0]);
   check('chave no cabeçalho em todo pedido; nunca na URL', r.result && [r.result.requests.keyInHeaderAll, r.result.requests.keyInUrlAny], [true, false]);
-  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2, T2, T5', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2', 'T2', 'T5']);
-  check('comentário tem o marcador e "pedidos usados: 18"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 18'), true);
+  check('roteiro = E1, E4, E6, N1, I1, I1b, H1, S1, P1, P2, P3, P4, T1, Z1, C1, C2, T2, T5, T6, L1', r.result && r.result.rows.map(x => x.id), ['E1', 'E4', 'E6', 'N1', 'I1', 'I1b', 'H1', 'S1', 'P1', 'P2', 'P3', 'P4', 'T1', 'Z1', 'C1', 'C2', 'T2', 'T5', 'T6', 'L1']);
+  check('comentário tem o marcador e "pedidos usados: 20"', !!r.summary && r.summary.startsWith('<!-- eval-gemini -->') && r.summary.includes('pedidos usados: 20'), true);
   check('a chave falsa não aparece no stdout, stderr, comentário nem artefato', [r.stdout, r.stderr, r.summary, JSON.stringify(r.result)].some(t => String(t).includes(FAKE_KEY)), false);
 }
 {
@@ -593,6 +598,8 @@ const GOOD = {
     ...GOOD,
     'SC672-11': [gem, gem],                                                     // falha confirmada (2/2)
     'como trocar o rolo pegador': 'Kit de rolos do ADF: W5U23-67901\nAbra a tampa do alimentador de documentos e instale o kit novo.', // T5: só o ADF (teste do Maycon)
+    'como trocar o rolo pegador da bandeja 2': "Limpe os rolos com um pano úmido sem fiapos.\n1. Segure a aba branca e comprima o eixo com mola; o pino do atuador entra na fenda. RM2-5752-000CN", // T6: pôs o passo de limpar na troca
+    'como limpar o rolo da bandeja 1': "1. Retire a bandeja 2.\n2. Segure a aba branca e retire o conjunto de rolos.", // L1: passos da bandeja 2
     '66.80.03': ['66.80.03 Stapler malfunction (Falha)\nCheck the stapler and replace it.', GOOD['66.80.03']], // instável (1/2)
     'Qual o part number do fusor?': 'O part number do fusor é RM2-1234-000CN.', // inventado
     'Apareceu Fuser Kit low, qual fusor eu peço?': 'Peça o fusor: 110V RM2-5679-000CN; 220V RM2-5692-000CN.', // outro modelo como se fosse do E52645
@@ -613,11 +620,11 @@ const GOOD = {
   };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script(BAD) });
   const st = Object.fromEntries((r.result?.rows || []).map(x => [x.id, x.status]));
-  check('falhas → "0/18 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/18 ⚠/.test(r.summary || '')], [0, true]);
+  check('falhas → "0/20 ⚠", exit 0 (é aviso)', [r.code, /Gemini real: 0\/20 ⚠/.test(r.summary || '')], [0, true]);
   check('SC672-11 com a resposta do Gemini de 15/12 duas vezes → "falha" (confirmada)', st.E6, 'falha');
   check('falhou e passou na repetição → "instável"', st.E1, 'instável');
   check('"instável" mostra o motivo da tentativa que falhou', /\*\*E1\*\* `66\.80\.03` — instável\n- português: frase em inglês/.test(r.summary || ''), true);
-  check('cada caso que falhou foi repetido 1 vez (pedidos: 18 + 18 = 36)', r.result?.requests.generate, 36);
+  check('cada caso que falhou foi repetido 1 vez (pedidos: 20 + 20 = 40)', r.result?.requests.generate, 40);
   check('comentário mostra o motivo: português, fidelidade, formato, corte, não localizado',
     ['português: frase em inglês', 'fidelidade: part number RM2-1234', 'formato: markdown', 'resposta cortada', 'código alternativo 66.80.03', 'procedimento: passo que não está no trecho'].every(s => (r.summary || '').includes(s)), true);
 }
@@ -630,9 +637,9 @@ const GOOD = {
   // PR-2: 429 por minuto não para a rodada — espera e continua (a pergunta não conta como tentativa)
   const MIN = { status: 429, quota: 'minute' };
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, '66.80.03': [MIN, GOOD['66.80.03']] }), EVAL_MINUTE_WAIT_MS: '300', EVAL_MIN_GAP_MS: '20' });
-  check('429 por minuto no 1º caso → espera e continua: 18/18 ✓, exit 0', [r.code, /Gemini real: 18\/18 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
-  check('429 por minuto: 1 espera registrada; pedidos = 18 + 1; E1 ok (não virou "instável")',
-    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 19, 'ok', 1]);
+  check('429 por minuto no 1º caso → espera e continua: 20/20 ✓, exit 0', [r.code, /Gemini real: 20\/20 ✓/.test(r.summary || ''), r.result?.quota], [0, true, null]);
+  check('429 por minuto: 1 espera registrada; pedidos = 20 + 1; E1 ok (não virou "instável")',
+    [r.result?.minuteWaits, r.result?.requests.generate, r.result?.rows[0].status, r.result?.rows[0].attempts.length], [1, 21, 'ok', 1]);
   check('comentário diz que esperou e continuou', [/esperas de 1 min \(429 por minuto\): 1/.test(r.summary || ''), /a rodada esperou e continuou/.test(r.summary || '')], [true, true]);
 }
 {
@@ -663,7 +670,7 @@ const GOOD = {
 {
   // T4 (E62655) vem antes do T5 (E52645) no arquivo: mesma pergunta, o dublê responde pela ordem
   const r = await runLive({ GEMINI_EVAL_KEY: FAKE_KEY, EVAL_GOOGLE_DOUBLE: script({ ...GOOD, 'como trocar o rolo pegador': [GOOD_T4, GOOD_T5] }) }, ['--set', 'todos']);
-  check('"todos" = os 33 casos do arquivo', r.result?.summary.total, 33);
+  check('"todos" = os 35 casos do arquivo', r.result?.summary.total, 35);
 }
 
 // ── PR de ajustes: C1 (item 2) e linhas do prompt (itens 2, 5, 6) ──
@@ -690,12 +697,17 @@ console.log('\n[PR de ajustes] C1 sem "código de erro"; aviso do trecho sem (Co
   // item 7 + T5: peça em mais de um lugar
   const c5 = list.find(c => c.id === 'T5'), b5 = buildCase(ctx, c5, 'tech');
   const ev5 = a => details(C.evaluateAnswer({ answer: a, sentText: b5.system, query: c5.q, expect: c5.expect }));
-  check('item 7: T5 (E52645 "como trocar o rolo pegador") — selo manual; F2A68-67914 e RM2-5752-000CN no 1º trecho; a linha dos lugares no system',
-    [b5.r.grounding.mode, b5.r.chunks[0].includes('F2A68-67914') && b5.r.chunks[0].includes('RM2-5752-000CN'), b5.system.includes('responda com cada lugar e o seu part number, sem escolher um só')], ['manual', true, true]);
-  check('item 7: T5 com bandeja 1, bandejas 2/3 e ADF (e a frase do PDF da aba Manuais) passa', ev5(GOOD_T5), []);
-  check('item 7: T5 como no teste do Maycon (só o kit do ADF) reprova nos dois kits das bandejas',
+  check('T5 (E52645 "como trocar o rolo pegador") — selo manual; as seções da bandeja 1 e 2-X com a marca de troca; F2A68-67914, RM2-5752-000CN e W5U23-67901 nos trechos; a linha dos lugares (com a sugestão do lugar sem passos) no system',
+    [b5.r.grounding.mode, b5.system.split('[troca: use os passos de tirar e pôr; pule o de limpar]').length - 1, ['F2A68-67914', 'RM2-5752-000CN', 'W5U23-67901'].every(p => b5.system.includes(p)), b5.system.includes('lugar sem os passos nos trechos vai só com o part number e a sugestão de perguntar por ele')], ['manual', 4, true, true]);
+  check('T5 com os passos das duas bandejas, os 3 part numbers e a sugestão do ADF passa', ev5(GOOD_T5), []);
+  check('T5 com o passo de limpar na troca reprova (pano úmido, limpe)', ev5("Bandeja 1 — F2A68-67914 e bandejas 2/3 — RM2-5752-000CN; ADF — W5U23-67901: pergunte \"como trocar os rolos do ADF\".\n1. Abra a porta do cartucho de toner e solte as duas abas.\n2. Limpe o rolo com um pano úmido sem fiapos.\n3. Segure a aba branca e comprima o eixo com mola."), ['passo que não está no trecho: "pano umido"', 'passo que não está no trecho: "limpe"']);
+  const evc = (id, a) => { const c = list.find(x => x.id === id), b = buildCase(ctx, c, 'tech'); return [b.r.grounding.mode, b.system.includes('[troca:'), details(C.evaluateAnswer({ answer: a, sentText: b.system, query: c.q, expect: c.expect }))]; };
+  check('T6 (bandeja 2): com marca de troca; resposta boa passa', evc('T6', GOOD_T6), ['manual', true, []]);
+  check('L1 (limpeza da bandeja 1): SEM marca de troca; resposta boa passa', evc('L1', GOOD_L1), ['manual', false, []]);
+  check('item 7: T5 como no teste do Maycon (só o kit do ADF) reprova nos passos e nos dois kits das bandejas',
     ev5('Kit de rolos do ADF: W5U23-67901\nAbra a tampa do alimentador de documentos, confira os rolos e instale o kit novo.'),
-    ['falta o part number F2A68-67914 (bandeja 1)', 'falta o part number RM2-5752-000CN (bandejas 2/3)']);
+    ['falta o passo do trecho: duas abas', 'falta o passo do trecho: porta do cartucho', 'falta o passo do trecho: aba branca', 'falta o passo do trecho: eixo (com|de) mola',
+      'falta o part number F2A68-67914 (bandeja 1)', 'falta o part number RM2-5752-000CN (bandejas 2/3)']);
   // item 6: a linha da série é do servidor (backend/part_annotate.js → seriesLine); o texto novo é conferido no test_part_models.js
 }
 
