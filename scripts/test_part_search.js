@@ -200,9 +200,10 @@ console.log('\n[item 5] "código" de peça = part number, não código de erro')
     ['57.00.01 to.continue Main fan (FM1) failure.', 'SC544-00 Fusing temperature', 'x Recommended action for customers Follow', 'Fan (FM1) RK2-8068-000CN Internal assemblies'].map(S.isErrorCodeChunk), [true, true, true, false]);
   // 5a: a linha do pedido de part number
   const L = CP.PART_NUMBER_INSTRUCTION;
-  check('5a: linha do pedido de part number (texto)', L, '\nPEDIDO DE PART NUMBER: aqui "código" é o part number da peça, não código de erro. Responda com o part number e o nome da peça em inglês como estão no trecho, na mesma linha, sem tradução entre parênteses, no formato "<nome da peça em inglês, como no trecho>: <part number>". Se o número estiver num trecho de código de erro, use só o part number, sem responder com o código de erro.');
+  check('5a: linha do pedido de part number (texto)', L, '\nPEDIDO DE PART NUMBER: aqui "código" é o part number da peça, não código de erro. Responda com o part number e o nome da peça em inglês como estão no trecho, na mesma linha, sem tradução entre parênteses, no formato "<nome da peça em inglês, como no trecho>: <part number>". Se o número estiver num trecho de código de erro, use só o part number, sem responder com o código de erro. Não comente código de erro nem pergunte por código. Se o nome usado na pergunta não estiver no manual (ex.: "cooler" = "Fan"), use o nome do manual, sem comentar a diferença.');
   check('5a: a linha não tem nada que case com o padrão de part number (vai para todos os equipamentos)', [new RegExp(T.PART_NUMBER_SOURCE).test(L), /RK2-8068/.test(L)], [false, false]);
-  check('5a: linha do pedido de part number: até 400 caracteres (fora do FORMAT_INSTRUCTION)', L.length <= 400, true);
+  // PR de ajustes, item 2: +2 frases (C1: não falar em código de erro; nome do manual) → 587 caracteres; teto 400 → 600
+  check('5a: linha do pedido de part number: até 600 caracteres (fora do FORMAT_INSTRUCTION)', L.length <= 600, true);
   check('5a: vai quando pede número sem código de erro; não vai com código de erro nem sem pedido de número',
     ['Qual o código do cooler?', 'Qual o part number do fusor?', 'qual fusor eu peço?', 'qual o part number da peça do erro 57.00.01?', 'qual o código SC544-00', 'como trocar o fusor', '66.80.03'].map(q => CP.partNumberInstruction(q) === L),
     [true, true, true, false, false, false, false]);
@@ -460,12 +461,13 @@ console.log('\n[selo geral falso] o selo também vale quando a busca achou a pe�
   const { spawnSync } = await import('child_process'); const { mkdtempSync, writeFileSync, existsSync } = await import('fs'); const { tmpdir } = await import('os');
   const dir = mkdtempSync(resolve(tmpdir(), 'tg-selo-')), log = resolve(dir, 'net.log'), probe = resolve(dir, 'probe.mjs');
   writeFileSync(probe, `const A = await import(${JSON.stringify(pathToFileURL(resolve(ROOT, 'scripts/eval/assemble.mjs')).href)});
+const { offlineChunkText } = await import(${JSON.stringify(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href)});
 const ctx = await A.loadEvalContext({ root: ${JSON.stringify(ROOT)} });
 const out = {};
 for (const [eq, q] of [['hp_e826', 'como trocar o rolo pegador'], ['mfpe52645', 'como trocar o rolo pegador']]) {
   const r = A.buildCase(ctx, { id: 'b', manual: eq, q }, 'tech').r;
-  // o mesmo texto do modo offline do ChatScreen (foundInManual → trechos; senão "Nenhum resultado encontrado")
-  const offline = r.foundInManual ? 'Modo offline — Trechos encontrados:\\n\\n' + r.chunks.map((c, i) => '[' + (i + 1) + '] ' + c.substring(0, 1000)).join('\\n\\n') : 'Modo offline — Nenhum resultado encontrado.';
+  // o mesmo texto do modo offline do ChatScreen (foundInManual → trechos com offlineChunkText; senão "Nenhum resultado encontrado")
+  const offline = r.foundInManual ? 'Modo offline — Trechos encontrados:\\n\\n' + r.chunks.map((c, i) => '[' + (i + 1) + '] ' + offlineChunkText(c)).join('\\n\\n') : 'Modo offline — Nenhum resultado encontrado.';
   out[eq] = { mode: r.grounding.mode, selo: r.foundInManual, kit: /roller kit/i.test(r.chunks.slice(0, 2).join(' ')), kits: ['F2A68-67914', 'RM2-5752-000CN', 'J8H60-67903'].filter(p => r.chunks.some(t => t.includes(p))).length, offline: offline.startsWith('Modo offline — Trechos encontrados:\\n\\n[1] ') };
 }
 process.stdout.write(JSON.stringify(out));`);

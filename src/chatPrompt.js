@@ -25,6 +25,15 @@ export function capChunk(text) {
   return text.length > CHUNK_CAP ? text.substring(0, CHUNK_CAP) + '…' : text;
 }
 
+// Modo offline (ChatScreen): o limite por trecho (1000 caracteres) vale só para o CORPO, depois da marca "⋯"; o bloco
+// "antes do serviço" (desligar, tirar o cabo, esperar o fusor esfriar) aparece inteiro (PR de ajustes, item 3).
+export const OFFLINE_CHUNK_LIMIT = 1000;
+export function offlineChunkText(text, limit = OFFLINE_CHUNK_LIMIT) {
+  const s = String(text), i = s.indexOf(SERVICE_JOIN);
+  const head = i < 0 ? '' : s.slice(0, i + SERVICE_JOIN.length), body = i < 0 ? s : s.slice(i + SERVICE_JOIN.length);
+  return head + body.substring(0, limit) + (body.length > limit ? '...' : '');
+}
+
 // Junta trechos de código de erro (prioridade) e de manual, com corte e dedup pelos 80 primeiros chars.
 export function mergeChunks(errorChunks, manualChunks) {
   const seen = new Set();
@@ -206,13 +215,25 @@ export function buildContextBlock(grounding, chunks) {
 export const PART_NUMBER_INSTRUCTION =
   '\nPEDIDO DE PART NUMBER: aqui "código" é o part number da peça, não código de erro. Responda com o part number e o nome ' +
   'da peça em inglês como estão no trecho, na mesma linha, sem tradução entre parênteses, no formato "<nome da peça em inglês, como no trecho>: <part number>". ' +
-  'Se o número estiver num trecho de código de erro, use só o part number, sem responder com o código de erro.';
+  'Se o número estiver num trecho de código de erro, use só o part number, sem responder com o código de erro. ' +
+  'Não comente código de erro nem pergunte por código. ' +
+  'Se o nome usado na pergunta não estiver no manual (ex.: "cooler" = "Fan"), use o nome do manual, sem comentar a diferença.';
 export function partNumberInstruction(query) {
   return query && asksPartNumber(query) && extractErrorCodes(query).length === 0 ? PART_NUMBER_INSTRUCTION : '';
 }
 
+// Toda resposta com trechos do manual (PR de ajustes, item 5): aviso, cuidado, espera e conferência dos trechos vão sem
+// (Complemento). Casos reais: T1/T2 do #98 ("esperar 30 segundos", "esperar o fusor esfriar" e ESD como Complemento) e
+// I1b do run 53284278082 ("(Complemento) Confirme a voltagem…", com "Make sure the correct voltage fuser is installed" no trecho).
+// Item 7: peça em mais de um lugar (teste do Maycon, E52645 "como trocar o rolo pegador": só o kit do ADF, sem os das bandejas).
+export const TRECHO_WARNINGS_INSTRUCTION =
+  '\nUSO DOS TRECHOS: aviso, cuidado, espera ou conferência que a resposta trouxer dos trechos (desligar, esperar 30 segundos, ' +
+  'esperar o fusor esfriar, conferir a voltagem, ESD) vai sem (Complemento); (Complemento) é só para o que não está nos trechos. ' +
+  'Se os trechos trazem a peça pedida para mais de um lugar (bandeja 1, bandejas 2/3, ADF), responda com cada lugar e o seu part number, sem escolher um só.';
+
 export function buildSystemPrompt(basePrompt, grounding, chunks, query = '') {
   return (basePrompt || '') + buildContextBlock(grounding, chunks)
+    + (grounding.mode === 'manual' ? TRECHO_WARNINGS_INSTRUCTION : '')
     + (grounding.mode === 'code_not_found' ? '' : partNumberInstruction(query));
 }
 
