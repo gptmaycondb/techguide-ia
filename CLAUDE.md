@@ -132,7 +132,8 @@ scripts/
 src/
   data.js           ← manuais, AI_PROVIDERS (lista de provedores), API_URL, DEFAULT_PROVIDER
   search.js         ← searchManual(), searchManualForChat() (busca do chat, com peças; no procedimento junta o bloco
-                       "Before performing service" do trecho anterior — ver AGENTS.md → "Procedimento completo"), searchErrorCode(),
+                       "Before performing service" do trecho anterior — ver AGENTS.md → "Procedimento completo"; o Detailed devolve
+                       a evidência do selo — ver AGENTS.md → "Selo"), searchErrorCode(),
                        hasRelevantContent(), MANUAL_INDEX_MAP
   partTerms.js      ← dicionário de peças POR MARCA (fonte única: app, site, avaliador; HP com o levantamento
                        completo do E52645, grupos "proposto"); ver AGENTS.md → "Busca de peças e dicionário"
@@ -302,7 +303,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 ## Avaliação com o Gemini real e bloqueio de rede
 
 > Regras completas em `AGENTS.md` → itens 11 e 12. Resumo: `eval-gemini.yml` avalia as respostas
-> reais do Gemini (roteiro de 17 perguntas; 31 pelo botão) e comenta no PR, sem bloquear o merge.
+> reais do Gemini (roteiro de 17 perguntas; 32 pelo botão) e comenta no PR, sem bloquear o merge.
 > Só roda quando muda o que vai para a IA. A chave fica só no environment `gemini-eval`. Todo teste
 > que roda o `server.js` real carrega antes o `scripts/e2e/netblock.cjs`; só a avaliação libera
 > `generativelanguage.googleapis.com`.

@@ -4,7 +4,7 @@ import {
   StyleSheet, ActivityIndicator, SafeAreaView, Keyboard,
   Linking, KeyboardAvoidingView, Platform, AppState,
 } from 'react-native';
-import { searchManualForChat, preparePartIndex, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
+import { searchManualForChatDetailed, preparePartIndex, searchErrorCode, searchErrorCodeEntries, errorCodeExists, hasRelevantContent, computeFoundInManual, queryTerms, MANUAL_INDEX_MAP } from './search';
 import { API_URL, DEFAULT_PROVIDER } from './data';
 import { assembleChatContext, resolveSearchQuery, courtesyReply } from './chatPrompt';
 import {
@@ -341,11 +341,11 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
     const history = buildChatHistory(messages, aiQuestion);
 
     const errorEntries = searchErrorCodeEntries(q, searchKeys);
-    // Busca por palavra + dicionário de peças (src/search.js → searchManualForChat; a mesma do site e do
-    // avaliador). A semântica só volta com a chave SEMANTIC_ENABLED (hoje desligada).
-    const rawManualChunks = SEMANTIC_ENABLED && isModelReady()
-      ? await semanticSearchManual(searchQuery, searchKeys, 5)
-      : searchManualForChat(searchQuery, searchKeys, manual.brand);
+    // Busca por palavra + dicionário de peças (src/search.js → searchManualForChatDetailed; a mesma do site e do
+    // avaliador). A semântica só volta com a chave SEMANTIC_ENABLED (hoje desligada); nela, sem evidência de peça.
+    const chatSearch = SEMANTIC_ENABLED && isModelReady()
+      ? { chunks: await semanticSearchManual(searchQuery, searchKeys, 5), evidence: [] }
+      : searchManualForChatDetailed(searchQuery, searchKeys, manual.brand);
     // Fonte única de verdade (src/chatPrompt.js): a mesma decisão gera o selo e o bloco de
     // contexto do prompt. Código com formato de erro inexistente no índice deste equipamento
     // vira "não localizado", independente da busca semântica.
@@ -353,7 +353,8 @@ export default function ChatScreen({ manual, mode, isOnline, pendingQuestion, on
       query: searchQuery,
       searchKeys,
       basePrompt: manual.prompts?.[mode] || manual.prompts?.user || '',
-      manualChunks: rawManualChunks,
+      manualChunks: chatSearch.chunks,
+      manualEvidence: chatSearch.evidence,
       search: searchDeps,
     });
 

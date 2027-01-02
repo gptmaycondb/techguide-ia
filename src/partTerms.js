@@ -14,11 +14,12 @@ const HP = [
   { id: 'rolo_pressao', terms: ['rolo de pressão', 'pressure roller', 'fuser pressure roller'], aliases: ['rolo pressor'], also: ['fusor'] },
   { id: 'cilindro', terms: ['cilindro', 'tambor', 'unidade de imagem', 'drum', 'drum unit', 'imaging drum'] },
   { id: 'revelador', terms: ['revelador', 'unidade de revelação', 'developer', 'developer unit'] },
+  // rolo pegador, de alimentação e separador: na HP se trocam dentro do kit de rolos ("Tray 1 roller kit (pickup/forward/reverse)")
   { id: 'rolo_pegador', terms: ['rolo pegador', 'pickup roller', 'pick-up roller'],
-    aliases: ['rolete pickup', 'rolo pickup', 'puxador de papel', 'rolete de captação', 'rolo de captação', 'rolo de tração', 'roletes de tração'] },
-  { id: 'rolo_alimentacao', terms: ['rolo de alimentação', 'feed roller', 'forward roller'] },
+    aliases: ['rolete pickup', 'rolo pickup', 'puxador de papel', 'rolete de captação', 'rolo de captação', 'rolo de tração', 'roletes de tração'], also: ['kit_rolos'] },
+  { id: 'rolo_alimentacao', terms: ['rolo de alimentação', 'feed roller', 'forward roller'], also: ['kit_rolos'] },
   { id: 'rolo_separador', terms: ['rolo separador', 'separation roller', 'reverse roller', 'separation pad', 'roller, separation', 'almofada de separação'],
-    aliases: ['separador', 'separador de papel'] },
+    aliases: ['separador', 'separador de papel'], also: ['kit_rolos'] },
   { id: 'kit_rolos', terms: ['kit de rolos', 'roller kit', 'roller and pad', 'roller, tray'],
     aliases: ['kit de roletes', 'rolo da bandeja manual', 'rolo da bandeja 1', 'rolo do bypass', 'rolo da gaveta'] },
   { id: 'rolete', terms: [], aliases: ['rolete', 'roletes', 'rolos'], also: ['rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos', 'kit_rolos_adf', 'bandeja_manual'] },
@@ -295,7 +296,10 @@ const procCache = new Map();
 // "3. Remove the fuser" = 3), +1 por ocorrência extra (até 2) — trecho de desatolamento que repete o verbo
 // não passa o procedimento da peça. Zerar contador: 3 + 2 por frase forte distinta (menu "Reset Supplies", botão
 // Reset, "reset the … counter"; até 4); só "counter reset" (linha de tabela) = 1; +3 se cita a peça; +1 pelos passos.
-export function procedureScore(fold, kind, terms) {
+// detail (opcional): recebe detail.best = 5 quando achou o título do procedimento ("Removal and replacement: …",
+// "steps to …", título numerado Ricoh) e 3 quando só a frase (verbo + peça).
+export function procedureScore(fold, kind, terms, detail) {
+  if (detail) detail.best = 0;
   if (!fold) return 0;
   const steps = (fold.match(STEPS_RX) || []).length >= 2 ? 1 : 0;
   if (kind === 'reset') {
@@ -345,6 +349,7 @@ export function procedureScore(fold, kind, terms) {
       }
     }
   }
+  if (detail) detail.best = best;
   return best ? best + Math.min(hits - 1, 2) + steps : 0;
 }
 
@@ -474,6 +479,9 @@ export function partScorePrepared(prep, terms, volt, brand) {
       const sub = w => SUBPART.test(w) && !terms.some(x => x.split(' ').includes(w));
       if (before.some(sub) || after.some(sub)) continue;
       if (other && insideOther(fold, start, end, term, other)) continue;
+      // "Spring, compression (included in the multipurpose tray roller … kit) RU8-2935-000CN": o número é da mola, não da
+      // peça citada dentro do "(included in …)" (PR "selo geral falso", decisão 2)
+      if (/\((?:[^()]{0,60}\s)?(?:included in|part of)\s[^()]*$/.test(fold.slice(Math.max(0, start - 80), start))) continue;
       const a = Math.min(start, best.start), b = Math.max(end, best.end);
       const row = fold.slice(a, Math.min(fold.length, b + 25));
       const v = volt ? new RegExp(`\\b${volt}\\s?v`).test(row) : false;

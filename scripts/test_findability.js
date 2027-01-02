@@ -98,9 +98,9 @@ function searchErrorCode(query, indexKey) {
   return results;
 }
 
-function computeFoundInManual(errorChunks, chunks, hasRC) {
+function computeFoundInManual(errorChunks, chunks, hasRC, evidence = false) {
   if (errorChunks.length > 0) return true;
-  return chunks.length > 0 && hasRC.some(Boolean);
+  return chunks.length > 0 && (hasRC.some(Boolean) || evidence === true);
 }
 
 function errorCodeExists(code, indexKey) {
@@ -900,6 +900,17 @@ console.log('\n[computeFoundInManual] gate booleano do selo/offline');
   const ok4 = r4 === true;
   console.log(`  [${ok4 ? '✓' : '✗ FAIL'}] errorChunks=0, chunks=1, hasRC=[f,t,f] → true  (searchManual clássico)`);
   if (ok4) pass++; else fail++;
+
+  // PR "selo geral falso": evidência de peça (procedimento ou part number da peça entre os enviados) também vale
+  const ev = [
+    computeFoundInManual([], [FAKE], [false, false], true),   // trecho enviado + evidência → true
+    computeFoundInManual([], [], [false, false], true),       // sem trecho enviado → false, mesmo com evidência
+    computeFoundInManual([], [FAKE], [false, false], false),  // sem evidência e sem palavra → false (como antes)
+    computeFoundInManual([], [FAKE], [false, false], 'sim'),  // só true conta (não "truthy")
+  ];
+  const ok5 = JSON.stringify(ev) === JSON.stringify([true, false, false, false]);
+  console.log(`  [${ok5 ? '✓' : '✗ FAIL'}] evidência: [chunk+ev, sem chunk+ev, chunk sem ev, ev não-booleana] → ${JSON.stringify(ev)}`);
+  if (ok5) pass++; else fail++;
 }
 
 // ── parseSseText — parser SSE puro e testável ─────────────────────────────────
@@ -2225,7 +2236,7 @@ console.log('\n[chatPrompt] selo e prompt vêm da mesma decisão; código inexis
       iCourtesy < srcChatJs.indexOf('if (!isOnline) {') && iCourtesy < srcChatJs.indexOf('authToken = await getValidToken();') &&
       iCourtesy < srcChatJs.indexOf('const request = createChatRequest({'));
     t('ChatScreen: busca com searchQuery; IA recebe aiQuestion no histórico',
-      srcChatJs.includes('semanticSearchManual(searchQuery, searchKeys, 5)') && srcChatJs.includes('searchManualForChat(searchQuery, searchKeys, manual.brand)') &&
+      srcChatJs.includes('semanticSearchManual(searchQuery, searchKeys, 5)') && srcChatJs.includes('searchManualForChatDetailed(searchQuery, searchKeys, manual.brand)') && srcChatJs.includes('manualEvidence: chatSearch.evidence,') &&
       srcChatJs.includes('query: searchQuery,') && srcChatJs.includes('const history = buildChatHistory(messages, aiQuestion);'));
     t('ChatScreen: cartão de código só pelo que foi digitado agora (searchErrorCodeEntries(q, …))', srcChatJs.includes('const errorEntries = searchErrorCodeEntries(q, searchKeys);'));
   }
