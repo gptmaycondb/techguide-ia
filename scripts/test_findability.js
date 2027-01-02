@@ -2332,6 +2332,8 @@ console.log('\n[PR de ajustes] offline: limite de 1000 só no corpo depois do "�
   t('offline: bloco "antes do serviço" inteiro + corpo cortado em 1000 + "..."', out === head + P.SERVICE_JOIN + 'y'.repeat(1000) + '...');
   t('offline: a marca de troca da seção de limpeza (SWAP_MARK) não aparece no modo offline (PR "troca na limpeza", ajuste B)',
     P.offlineChunkText('Clean the Tray 2-X rollers' + P.SWAP_MARK + ' Use the following procedures.') === 'Clean the Tray 2-X rollers Use the following procedures.');
+  t('offline: a linha [LUGARES: …] do começo da tabela não aparece no modo offline (PR "troca na limpeza", 2º commit)',
+    P.offlineChunkText(P.PLACES_OPEN + 'bandeja 1 tem os passos nos trechos. Responda o lugar, cada um com o seu part number.]\nKit Description CSR level') === 'Kit Description CSR level');
   t('offline: trecho sem "⋯" igual ao de antes (substring 1000 + "...")', P.offlineChunkText(body) === body.substring(0, 1000) + '...' && P.offlineChunkText('curto') === 'curto');
   const chat = readFileSync(resolve(ROOT, 'src/ChatScreen.js'), 'utf8');
   t('ChatScreen offline usa offlineChunkText (sem substring(0,1000) solto)', chat.includes('${offlineChunkText(c)}') && !chat.includes('substring(0,1000)'));

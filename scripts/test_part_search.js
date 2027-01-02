@@ -522,6 +522,16 @@ console.log('\n[troca na limpeza] E52645: troca dos rolos dentro das seções "C
     /Removal and replacement: Transfer roller/i.test(n(det('mfpe52645', 'como trocar o rolo de transferência').chunks[0])), true);
   check('sem seção de rolo no manual (E826, E62655), "rolo da bandeja 2/3" e "rolo da gaveta 3" não passam pela regra nova (nada de "Clean the Tray")',
     [['hp_e826', 'como trocar o rolo da bandeja 2'], ['hp_e826', 'como trocar o rolo da gaveta 3'], ['mfpe62655', 'como trocar o rolo da bandeja 3']].map(([id, q]) => det(id, q).chunks.some(c => /Clean the Tray/.test(c))), [false, false, false]);
+  // 2º commit: tabela dos kits de rolo (service #555, com o kit obsoleto indicado) em toda troca de rolo com seção
+  const kitT = q => { const c = det('mfpe52645', q).chunks.find(x => x.includes('Kit Description')) || ''; return /Replaces F2A68-67913 that is obsolete/.test(n(c)) && c.includes('RM2-5752-000CN') && c.includes('F2A68-67914'); };
+  check('troca com seção: pegador, alimentação, separador e kit de rolos levam a tabela dos kits (#555, "Replaces F2A68-67913 that is obsolete")',
+    ['como trocar o rolo pegador', 'como trocar o rolo de alimentação', 'como trocar o rolo separador', 'como trocar o kit de rolos'].map(kitT), [true, true, true, true]);
+  const P2 = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
+  const tab5 = det('mfpe52645', 'como trocar o rolo pegador').chunks.find(x => x.includes('Kit Description'));
+  check('troca sem lugar: a linha [LUGARES: …] abre a tabela (bandeja 1 e 2/3 com passos; ADF só o número; sem part number na linha); o offline não a mostra',
+    [tab5.startsWith("[LUGARES: bandeja 1 e bandejas 2/3 têm os passos nos trechos; ADF: só o número na tabela ('Document feeder maintenance kit' = kit de rolos do ADF). Responda os três, cada um com o seu part number; para o ADF, sugira 'como trocar os rolos do ADF'.]\n"),
+      /\d{4,}/.test(tab5.slice(0, tab5.indexOf(']\n'))), P2.offlineChunkText(tab5, 99999).includes('LUGARES'), P2.offlineChunkText(tab5, 99999).startsWith('Kit Description')], [true, false, false, true]);
+  check('com lugar ou na limpeza, sem a linha dos lugares', ['como trocar o rolo pegador da bandeja 2', 'como trocar o rolo da bandeja 3', 'como limpar o rolo da bandeja 1'].map(q => det('mfpe52645', q).chunks.some(c => c.startsWith('[LUGARES'))), [false, false, false]);
   const rr = (id, q) => det(id, q).chunks.slice(0, 2).map(n).join(' ');
   check('E826 e E62655 (têm R&R dos rolos) sem seção de limpeza na frente: roller kit / pickup roller assembly',
     [/Removal and replacement: (Tray 1 roller kit|Tray 2, 3 roller kit)/.test(rr('hp_e826', 'como trocar o rolo pegador')), /pickup roller/i.test(rr('mfpe62655', 'como trocar o rolo pegador')), /Clean the Tray/.test(rr('hp_e826', 'como trocar o rolo pegador') + rr('mfpe62655', 'como trocar o rolo pegador'))],

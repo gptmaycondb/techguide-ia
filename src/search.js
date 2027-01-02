@@ -1,7 +1,7 @@
 import searchData from '../assets/search_index.json';
 import errorCodesData from '../assets/error_codes_index.json';
-import { extractErrorCodes, SERVICE_JOIN, SWAP_MARK, CHUNK_CAP } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
-import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared, ROLLER_GROUP_IDS, placeOf, adfRollerGroup, trayRollerGroup } from './partTerms.js';
+import { extractErrorCodes, SERVICE_JOIN, SWAP_MARK, PLACES_OPEN, CHUNK_CAP } from './chatPrompt.js'; // mesma regra de "código de erro na pergunta" da linha do part number
+import { partGroupsIn, searchTermsOf, asksPartNumber, procedureKind, procedureOnPart, procedureDone, procedureScore, foldText, voltageOf, prepareChunk, partScorePrepared, ROLLER_GROUP_IDS, placeOf, adfRollerGroup, trayRollerGroup, PART_GROUPS } from './partTerms.js';
 
 const SYNONYMS = {
   jam:'atolamento', jams:'atolamento', atolado:'atolamento', preso:'atolamento',
@@ -410,9 +410,40 @@ function sectionFront(query, keys, base, kind, terms, ownTerms, hasAlso, brand, 
     .sort((a, b) => PLACE_ORDER.indexOf(a.place) - PLACE_ORDER.indexOf(b.place));
   if (!secs.length) return null;
   const pieces = secs.flatMap(s => sectionPieces(s, kind === 'replace'));
-  const table = partTableFront(keys, [], terms, ownTerms, hasAlso, brand, qAll).chunks.slice(0, 1);
+  // Tabela dos kits de rolo em toda seção de rolo das bandejas: procurada pelos termos do kit de rolos ("roller kit",
+  // "roller and pad"…), não pelos da peça pedida — "rolo de alimentação" achava um trecho do CPMD com o kit obsoleto e
+  // "rolo separador" o diagrama de peças (service #555 é a tabela, com "Replaces F2A68-67913 that is obsolete").
+  const kit = (PART_GROUPS[brand] || []).find(g => g.id === 'kit_rolos');
+  const tTerms = kit && secs.some(s => s.place !== 'adf') ? searchTermsOf([kit]) : terms;
+  let table = kitTable(keys, tTerms);
+  if (!table.length) table = partTableFront(keys, [], tTerms, tTerms, false, brand, qAll).chunks.slice(0, 1);
+  // Troca sem lugar: a linha dos lugares (o que tem passos, o que só tem o número) no começo da tabela
+  if (kind === 'replace' && !place && table.length) table = [placesLine(secs, table[0]) + table[0]];
   const chunks = [...pieces, ...table, ...base].filter((t, i, l) => typeof t === 'string' && t && l.indexOf(t) === i);
   return { chunks, evidence: [...pieces, ...table] };
+}
+
+// Tabela de kits ("Kit Description … Part number") que mais cita os termos do kit: escolha direta, sem a pontuação da
+// pergunta (no "rolo separador" a busca por palavra preferia o diagrama de conectores).
+function kitTable(keys, tTerms) {
+  let best = null, bestN = 0;
+  for (const k of keys) (searchData[k] || []).forEach(c => {
+    const t = foldText(String(c.t).replace(/\s+/g, ' '));
+    if (!/kit description/.test(t)) return;
+    const n = tTerms.reduce((a, term) => a + t.split(foldText(term)).length - 1, 0);
+    if (n > bestN) { best = c.t; bestN = n; }
+  });
+  return best ? [best] : [];
+}
+
+const PLACE_NAME = { tray1: 'bandeja 1', tray2: 'bandejas 2/3' };
+export function placesLine(secs, table) {
+  const withSteps = [...new Set(secs.map(s => PLACE_NAME[s.place]).filter(Boolean))];
+  const adf = /document feeder maintenance kit/i.test(String(table).replace(/\s+/g, ' '));
+  const n = withSteps.length + (adf ? 1 : 0), count = ['', 'o lugar', 'os dois', 'os três'][n] || 'todos';
+  return PLACES_OPEN + `${withSteps.join(' e ')} ${withSteps.length > 1 ? 'têm' : 'tem'} os passos nos trechos` +
+    (adf ? "; ADF: só o número na tabela ('Document feeder maintenance kit' = kit de rolos do ADF)" : '') +
+    `. Responda ${count}, cada um com o seu part number` + (adf ? "; para o ADF, sugira 'como trocar os rolos do ADF'" : '') + '.]\n';
 }
 
 // Procedimento sem procedimento achado: até 2 trechos de tabela com o part number da peça (peça pedida antes da do

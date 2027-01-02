@@ -31,10 +31,15 @@ export function capChunk(text) {
 // com esta marca (ajuste B do revisor), para ela não dizer que o manual só tem limpeza nem pôr o passo de limpar na troca.
 // Só no texto para a IA: o modo offline mostra o trecho sem a marca.
 export const SWAP_MARK = ' [troca: use os passos de tirar e pôr; pule o de limpar]';
+// Linha dos lugares (troca de rolo sem lugar na pergunta): vai no começo do trecho da tabela de kits, logo depois das
+// seções, só para a IA (o offline a tira). Montada em src/search.js a partir do que foi enviado; sem part number.
+export const PLACES_OPEN = '[LUGARES: ';
 
 export const OFFLINE_CHUNK_LIMIT = 1000;
 export function offlineChunkText(text, limit = OFFLINE_CHUNK_LIMIT) {
-  const s = String(text).split(SWAP_MARK).join(''), i = s.indexOf(SERVICE_JOIN);
+  let s = String(text).split(SWAP_MARK).join('');
+  if (s.startsWith(PLACES_OPEN)) s = s.slice(s.indexOf(']\n') + 2);
+  const i = s.indexOf(SERVICE_JOIN);
   const head = i < 0 ? '' : s.slice(0, i + SERVICE_JOIN.length), body = i < 0 ? s : s.slice(i + SERVICE_JOIN.length);
   return head + body.substring(0, limit) + (body.length > limit ? '...' : '');
 }
