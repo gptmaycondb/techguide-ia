@@ -441,7 +441,7 @@ console.log('\n[selo geral falso] o selo também vale quando a busca achou a pe�
   check('E826 rolo pegador: os 2 da frente são o procedimento do roller kit (Tray 1 e Tray 2, 3) e são a evidência',
     [/Removal and replacement: Tray 1 roller kit|Tray 2, 3 roller kit/.test(e826.chunks[0].replace(/\s+/g, ' ')), e826.evidence.length, e826.evidence.every(t => e826.chunks.slice(0, 2).includes(t))], [true, 2, true]);
   const e52 = det('mfpe52645', 'como trocar o rolo pegador'), e52s = sent('mfpe52645', 'como trocar o rolo pegador');
-  check('E52645 rolo pegador (sem "Removal and replacement" dos rolos): a tabela com os kits vai na frente e é a evidência',
+  check('E52645 rolo pegador (sem título "Removal and replacement" dos rolos): a tabela com os kits vai e é evidência (vale para o título; os passos vêm das seções de limpeza, bloco [troca na limpeza])',
     [['F2A68-67914', 'RM2-5752-000CN', 'J8H60-67903'].filter(p => e52s.some(t => t.includes(p))), e52.evidence.length > 0], [['F2A68-67914', 'RM2-5752-000CN', 'J8H60-67903'], true]);
   check('E52645 rolo pegador: a frase solta do "also" ("Install a new roller kit", ação recomendada) não entra como procedimento',
     e52.evidence.some(t => t.includes('Install a new roller kit')), false);
@@ -479,6 +479,79 @@ process.stdout.write(JSON.stringify(out));`);
   check('sem rede (netblock): E52645 rolo pegador → tabela dos 3 kits, selo manual, offline mostra os trechos',
     got['mfpe52645'] && [got['mfpe52645'].mode, got['mfpe52645'].selo, got['mfpe52645'].kits, got['mfpe52645'].offline], ['manual', true, 3, true]);
   check('sem rede: nenhuma tentativa de sair (log do netblock vazio) e processo terminou bem', [existsSync(log) ? readFileSync(log, 'utf8').trim() : '', p.status], ['', 0]);
+}
+
+console.log('\n[troca na limpeza] E52645: troca dos rolos dentro das seções "Clean the …" (frases do corpo, não do sumário)');
+{
+  const keysOf = id => [...new Set(ctx.MANUALS.find(m => m.id === id).searchKeys)];
+  const det = (id, q) => ctx.S.searchManualForChatDetailed(q, keysOf(id), 'hp');
+  const n = s => String(s).replace(/\s+/g, ' ');
+  const BODY = { t1rem: 'Release two tabs between the roller collar', t1ins: 'Place the pins on the under-side of the pickup roller',
+    t2note: 'procedure is correct for replacing the Tray 2 pickup', t2rem: 'Grasp the white tab on the roller holder', t2ins: 'Position the left end of the assembly on the spring loaded shaft',
+    adfRR: 'Raise the blue lever', adfClean: 'Remove any visible lint or dust from each of the feed rollers' };
+  const has = (chunks, k) => chunks.some(c => n(c).includes(BODY[k]));
+  const secs = ctx.S.procedureSections('service');
+  check('seções achadas no service do E52645: ADF (limpeza), bandeja 1 e bandejas 2-X (troca); o sumário e "Step 3: Clean …"/legenda não viram seção',
+    secs.map(x => [x.title.slice(0, 43), x.place, x.swap]), [['Clean the pickup rollers and separation pad', 'adf', false], ['Clean the Tray 1 roller and separation pad', 'tray1', true], ['Clean the Tray 2-X rollers', 'tray2', true]]);
+  check('nenhuma seção nos outros manuais HP e Ricoh (só o E52645 tem troca dentro da limpeza)',
+    ['cpmd', 'e52645_guia', 'e62655_service', 'e62655_cpmd', 'hp_e826_service', 'ricoh_imc3000_service', 'ricoh_mpc3004_service', 'ricoh_sp3710_service', 'ricoh_mp2555_service'].flatMap(k => ctx.S.procedureSections(k).filter(x => x.roller)).length, 0);
+  const t5 = det('mfpe52645', 'como trocar o rolo pegador');
+  check('"como trocar o rolo pegador" (sem lugar): bandeja 1 e bandejas 2-X com tirar e pôr (frases do corpo), a tabela dos kits, tudo evidência',
+    [has(t5.chunks.slice(0, 4), 't1rem'), has(t5.chunks.slice(0, 4), 't1ins'), has(t5.chunks.slice(0, 4), 't2rem'), has(t5.chunks.slice(0, 4), 't2ins'),
+      ['F2A68-67914', 'RM2-5752-000CN', 'W5U23-67901'].every(p => t5.chunks[4].includes(p)), t5.evidence.length], [true, true, true, true, true, 5]);
+  const P = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
+  check('troca: o título de limpeza vai com a marca [troca: …] nos 4 trechos; o offline mostra sem a marca',
+    [t5.chunks.slice(0, 4).every(c => c.includes(P.SWAP_MARK)), t5.chunks.every(c => !P.offlineChunkText(c).includes('[troca:'))], [true, true]);
+  const t6 = det('mfpe52645', 'como trocar o rolo pegador da bandeja 2'), b1 = det('mfpe52645', 'como trocar o rolo da bandeja manual');
+  check('com lugar, só a seção do lugar: "da bandeja 2" → 2-X sem a bandeja 1; "da bandeja manual" → bandeja 1 sem a 2-X',
+    [has(t6.chunks, 't2rem'), has(t6.chunks, 't1rem'), has(b1.chunks, 't1rem'), has(b1.chunks, 't2rem')], [true, false, true, false]);
+  const l1 = det('mfpe52645', 'como limpar o rolo da bandeja 1');
+  check('limpeza ("como limpar o rolo da bandeja 1"): a seção da bandeja 1 SEM a marca de troca', [has(l1.chunks, 't1rem'), l1.chunks.some(c => c.includes(P.SWAP_MARK))], [true, false]);
+  check('ajuste A: "como trocar a bandeja manual" não traz a seção dos rolos; "como trocar a bandeja 2" continua com o R&R Tray 2 na frente',
+    [det('mfpe52645', 'como trocar a bandeja manual').chunks.some(c => /Clean the Tray/.test(c)), /Removal and replacement: Tray 2 Learn/.test(n(det('mfpe52645', 'como trocar a bandeja 2').chunks[0]))], [false, true]);
+  check('decisão 2: "rolo"/"rolo pegador" + ADF = kit de rolos do ADF (R&R "Document feeder rollers"); "como limpar os rolos do ADF" = a limpeza do ADF',
+    ['como trocar o rolo do ADF', 'como trocar o rolo pegador do ADF', 'como trocar o rolo do alimentador de documentos'].map(q => has(det('mfpe52645', q).chunks, 'adfRR')).concat(has(det('mfpe52645', 'como limpar os rolos do ADF').chunks.slice(0, 1), 'adfClean')),
+    [true, true, true, true]);
+  // acréscimo A: "rolo"/"rolete" + bandeja/gaveta sem outra peça = kit de rolos daquele lugar (gaveta, no HP, é da bandeja 2 em diante)
+  const only2X = q => { const c = det('mfpe52645', q).chunks; return [has(c, 't2rem'), has(c, 't1rem')]; };
+  check('lugar do técnico: rolo da gaveta / gaveta 1 / gaveta 3 / bandeja 2 / 3 / 4 e "rolete da bandeja 3" → só a seção 2-X',
+    ['como trocar o rolo da gaveta', 'como trocar o rolo da gaveta 1', 'como trocar o rolo da gaveta 3', 'como trocar o rolo da bandeja 2', 'como trocar o rolo da bandeja 3', 'como trocar o rolo da bandeja 4', 'como trocar o rolete da bandeja 3'].map(only2X),
+    Array(7).fill([true, false]));
+  check('"como trocar o rolo da bandeja 1" → só a seção da bandeja 1', only2X('como trocar o rolo da bandeja 1'), [false, true]);
+  check('outra peça na pergunta fica na peça dela: "como trocar o rolo de transferência" (E52645) com o R&R "Transfer roller" na frente',
+    /Removal and replacement: Transfer roller/i.test(n(det('mfpe52645', 'como trocar o rolo de transferência').chunks[0])), true);
+  check('sem seção de rolo no manual (E826, E62655), "rolo da bandeja 2/3" e "rolo da gaveta 3" não passam pela regra nova (nada de "Clean the Tray")',
+    [['hp_e826', 'como trocar o rolo da bandeja 2'], ['hp_e826', 'como trocar o rolo da gaveta 3'], ['mfpe62655', 'como trocar o rolo da bandeja 3']].map(([id, q]) => det(id, q).chunks.some(c => /Clean the Tray/.test(c))), [false, false, false]);
+  // 2º commit: tabela dos kits de rolo (service #555, com o kit obsoleto indicado) em toda troca de rolo com seção
+  const kitT = q => { const c = det('mfpe52645', q).chunks.find(x => x.includes('Kit Description')) || ''; return /Replaces F2A68-67913 that is obsolete/.test(n(c)) && c.includes('RM2-5752-000CN') && c.includes('F2A68-67914'); };
+  check('troca com seção: pegador, alimentação, separador e kit de rolos levam a tabela dos kits (#555, "Replaces F2A68-67913 that is obsolete")',
+    ['como trocar o rolo pegador', 'como trocar o rolo de alimentação', 'como trocar o rolo separador', 'como trocar o kit de rolos'].map(kitT), [true, true, true, true]);
+  const P2 = await import(pathToFileURL(resolve(ROOT, 'src/chatPrompt.js')).href);
+  const tab5 = det('mfpe52645', 'como trocar o rolo pegador').chunks.find(x => x.includes('Kit Description'));
+  check('troca sem lugar: a linha [LUGARES: …] abre a tabela (bandeja 1 e 2/3 com passos; ADF só o número; sem part number na linha); o offline não a mostra',
+    [tab5.startsWith("[LUGARES: bandeja 1 e bandejas 2/3 têm os passos nos trechos; ADF: só o número na tabela ('Document feeder maintenance kit' = kit de rolos do ADF). Responda os três, cada um com o seu part number; para o ADF, não mande ao PDF: sugira perguntar 'como trocar os rolos do ADF' (o app tem esse procedimento).]\n"),
+      /\d{4,}/.test(tab5.slice(0, tab5.indexOf(']\n'))), P2.offlineChunkText(tab5, 99999).includes('LUGARES'), P2.offlineChunkText(tab5, 99999).startsWith('Kit Description')], [true, false, false, true]);
+  check('com lugar ou na limpeza, sem a linha dos lugares', ['como trocar o rolo pegador da bandeja 2', 'como trocar o rolo da bandeja 3', 'como limpar o rolo da bandeja 1'].map(q => det('mfpe52645', q).chunks.some(c => c.startsWith('[LUGARES'))), [false, false, false]);
+  const rr = (id, q) => det(id, q).chunks.slice(0, 2).map(n).join(' ');
+  check('E826 e E62655 (têm R&R dos rolos) sem seção de limpeza na frente: roller kit / pickup roller assembly',
+    [/Removal and replacement: (Tray 1 roller kit|Tray 2, 3 roller kit)/.test(rr('hp_e826', 'como trocar o rolo pegador')), /pickup roller/i.test(rr('mfpe62655', 'como trocar o rolo pegador')), /Clean the Tray/.test(rr('hp_e826', 'como trocar o rolo pegador') + rr('mfpe62655', 'como trocar o rolo pegador'))],
+    [true, true, false]);
+  // sem rede: o mesmo caminho num processo com o bloqueio de rede
+  const { spawnSync } = await import('child_process'); const { mkdtempSync, writeFileSync, existsSync } = await import('fs'); const { tmpdir } = await import('os');
+  const dir = mkdtempSync(resolve(tmpdir(), 'tg-troca-')), log = resolve(dir, 'net.log'), probe = resolve(dir, 'probe.mjs');
+  writeFileSync(probe, `const A = await import(${JSON.stringify(pathToFileURL(resolve(ROOT, 'scripts/eval/assemble.mjs')).href)});
+const ctx = await A.loadEvalContext({ root: ${JSON.stringify(ROOT)} });
+const out = {};
+for (const q of ['como trocar o rolo pegador', 'como trocar o rolo pegador da bandeja 2', 'como limpar o rolo da bandeja 1']) {
+  const r = A.buildCase(ctx, { id: 'b', manual: 'mfpe52645', q }, 'tech').r, t = r.chunks.join(' ').replace(/\\s+/g, ' ');
+  out[q] = [r.grounding.mode, t.includes(${JSON.stringify(BODY.t1rem)}), t.includes(${JSON.stringify(BODY.t2rem)})];
+}
+process.stdout.write(JSON.stringify(out));`);
+  const p = spawnSync(process.execPath, ['-r', resolve(ROOT, 'scripts/e2e/netblock.cjs'), probe], { env: { PATH: process.env.PATH, E2E_LOG: log, E2E_ALLOW_PORT: '1' }, encoding: 'utf8', maxBuffer: 1 << 24 });
+  let got = null; try { got = JSON.parse(p.stdout); } catch { got = { erro: (p.stderr || '').slice(-300) }; }
+  check('sem rede (netblock): T5, T6 e L1 com selo manual e as seções certas; nenhuma tentativa de sair',
+    [got, existsSync(log) ? readFileSync(log, 'utf8').trim() : '', p.status],
+    [{ 'como trocar o rolo pegador': ['manual', true, true], 'como trocar o rolo pegador da bandeja 2': ['manual', false, true], 'como limpar o rolo da bandeja 1': ['manual', true, false] }, '', 0]);
 }
 
 console.log('\n[fonte única] app, site e avaliador usam o mesmo dicionário e a mesma busca');

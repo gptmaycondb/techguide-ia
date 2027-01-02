@@ -546,8 +546,8 @@
  },
  "procedimento": {
   "modelo": "como trocar o {t}",
-    "_alvo_por_equipamento": "substitui o alvo do grupo só naquele equipamento (PR \"selo geral falso\", decisão 1: no E62655 o rolo de alimentação se troca pelo kit das bandejas; a limpeza do ADF não é a peça perguntada)",
-    "alvo_por_equipamento": {"mfpe62655": {"rolo_alimentacao": "removal and replacement: trays? 2-x rollers|remove the tray 2 separation and pickup rollers|remove and replace the tray 2 roller kit"}},
+    "_alvo_por_equipamento": "substitui o alvo do grupo só naquele equipamento (PR \"troca na limpeza\": no E52645 os rolos das bandejas se trocam dentro das seções de limpeza, com frases do corpo — o alvo antigo não existe no índice dele; PR \"selo geral falso\", decisão 1: no E62655 o rolo de alimentação se troca pelo kit das bandejas; a limpeza do ADF não é a peça perguntada)",
+    "alvo_por_equipamento": {"mfpe52645": {"rolo_pegador": "release\\s+two\\s+tabs\\s+between\\s+the\\s+roller\\s+collar|procedure\\s+is\\s+correct\\s+for\\s+replacing\\s+the\\s+tray\\s+2\\s+pickup", "rolo_alimentacao": "release\\s+two\\s+tabs\\s+between\\s+the\\s+roller\\s+collar|procedure\\s+is\\s+correct\\s+for\\s+replacing\\s+the\\s+tray\\s+2\\s+pickup"}, "mfpe62655": {"rolo_alimentacao": "removal and replacement: trays? 2-x rollers|remove the tray 2 separation and pickup rollers|remove and replace the tray 2 roller kit"}},
   "alvo": {
    "fusor": "remove the fuser|fuser[^.]{0,60}(removal|remove)|(removal|remove)[^.]{0,60}fuser",
    "rolo_pegador": "(remove|removal)[^.]{0,80}(pickup|pick-up) roller|(pickup|pick-up) roller[^.]{0,80}(remove|removal)",

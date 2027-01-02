@@ -2330,14 +2330,18 @@ console.log('\n[PR de ajustes] offline: limite de 1000 só no corpo depois do "�
   const head = 'Before performing service ' + 'x'.repeat(700), body = 'y'.repeat(1500);
   const joined = head + P.SERVICE_JOIN + body, out = P.offlineChunkText(joined);
   t('offline: bloco "antes do serviço" inteiro + corpo cortado em 1000 + "..."', out === head + P.SERVICE_JOIN + 'y'.repeat(1000) + '...');
+  t('offline: a marca de troca da seção de limpeza (SWAP_MARK) não aparece no modo offline (PR "troca na limpeza", ajuste B)',
+    P.offlineChunkText('Clean the Tray 2-X rollers' + P.SWAP_MARK + ' Use the following procedures.') === 'Clean the Tray 2-X rollers Use the following procedures.');
+  t('offline: a linha [LUGARES: …] do começo da tabela não aparece no modo offline (PR "troca na limpeza", 2º commit)',
+    P.offlineChunkText(P.PLACES_OPEN + 'bandeja 1 tem os passos nos trechos. Responda o lugar, cada um com o seu part number.]\nKit Description CSR level') === 'Kit Description CSR level');
   t('offline: trecho sem "⋯" igual ao de antes (substring 1000 + "...")', P.offlineChunkText(body) === body.substring(0, 1000) + '...' && P.offlineChunkText('curto') === 'curto');
   const chat = readFileSync(resolve(ROOT, 'src/ChatScreen.js'), 'utf8');
   t('ChatScreen offline usa offlineChunkText (sem substring(0,1000) solto)', chat.includes('${offlineChunkText(c)}') && !chat.includes('substring(0,1000)'));
   const g = mode => P.buildSystemPrompt('BASE', { mode, foundInManual: mode === 'manual', missing: mode === 'code_not_found' ? ['66.80.99'] : [], baseFallback: [] }, ['trecho'], 'como trocar o fusor');
   t('USO DOS TRECHOS: só no selo manual (não no não localizado nem no código não localizado)',
     g('manual').includes(P.TRECHO_WARNINGS_INSTRUCTION) && !g('not_found').includes('USO DOS TRECHOS') && !g('code_not_found').includes('USO DOS TRECHOS'));
-  t('USO DOS TRECHOS: 402 caracteres, cita desligar, 30 segundos, fusor esfriar, voltagem, ESD e peça em mais de um lugar (item 7)',
-    P.TRECHO_WARNINGS_INSTRUCTION.length === 402 && ['desligar', 'esperar 30 segundos', 'esperar o fusor esfriar', 'conferir a voltagem', 'ESD', 'sem (Complemento)', 'bandeja 1, bandejas 2/3, ADF', 'sem escolher um só'].every(x => P.TRECHO_WARNINGS_INSTRUCTION.includes(x)));
+  t('USO DOS TRECHOS: 531 caracteres, cita desligar, 30 segundos, fusor esfriar, voltagem, ESD e peça em mais de um lugar (item 7)',
+    P.TRECHO_WARNINGS_INSTRUCTION.length === 531 && ['desligar', 'esperar 30 segundos', 'esperar o fusor esfriar', 'conferir a voltagem', 'ESD', 'sem (Complemento)', 'bandeja 1, bandejas 2/3, ADF', 'sem escolher um só', 'lugar sem os passos nos trechos vai só com o part number', 'como trocar os rolos do ADF'].every(x => P.TRECHO_WARNINGS_INSTRUCTION.includes(x)));
 }
 
 console.log(`\n=== ${pass + fail} testes: ${pass} passaram, ${fail} falharam ===`);

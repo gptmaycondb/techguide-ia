@@ -304,7 +304,7 @@ Sem `url`, o card aparece como "⏳ Em breve".
 ## Avaliação com o Gemini real e bloqueio de rede
 
 > Regras completas em `AGENTS.md` → itens 11 e 12. Resumo: `eval-gemini.yml` avalia as respostas
-> reais do Gemini (roteiro de 18 perguntas; 33 pelo botão) e comenta no PR, sem bloquear o merge.
+> reais do Gemini (roteiro de 20 perguntas; 35 pelo botão) e comenta no PR, sem bloquear o merge.
 > Só roda quando muda o que vai para a IA. A chave fica só no environment `gemini-eval`. Todo teste
 > que roda o `server.js` real carrega antes o `scripts/e2e/netblock.cjs`; só a avaliação libera
 > `generativelanguage.googleapis.com`.

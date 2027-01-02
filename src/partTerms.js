@@ -202,6 +202,40 @@ export function searchTermsOf(groups) {
   return [...new Set(groups.flatMap(g => [...g.terms, ...(g.proposed || [])]).map(normalizeText))];
 }
 
+// ── Troca dentro da limpeza (PR "troca na limpeza") ──
+// Rolos (o que as seções "Clean the … roller(s)" do service HP trocam). Bandeja e ADF NÃO são peça da seção: só
+// escolhem o lugar (ajuste A do revisor: "como trocar a bandeja manual" não traz a troca dos rolos).
+export const ROLLER_GROUP_IDS = new Set(['rolo_pegador', 'rolo_alimentacao', 'rolo_separador', 'kit_rolos', 'rolete', 'kit_rolos_adf']);
+// Lugar citado na pergunta: 'tray1' (bandeja 1/manual/bypass), 'tray2' (bandejas 2–5, gaveta, cassete), 'adf' ou null.
+export function placeOf(text) {
+  const t = normalizeText(text);
+  if (/\b(adf|alimentador (automatico )?de (documentos|originais)|document feeder)\b/.test(t)) return 'adf';
+  if (/\b(bandeja (1|um|manual|multiuso|multiproposito)|bypass|tray 1|multipurpose tray)\b/.test(t)) return 'tray1';
+  if (/\b(bandejas? ([2-5]|dois|tres|quatro|cinco)|gavetas?|cassetes?|cassettes?|tray [2-5])\b/.test(t)) return 'tray2';
+  return null;
+}
+// "rolo"/"rolo pegador" + ADF na mesma pergunta = kit de rolos do ADF (decisão 2): "como trocar o rolo do ADF" e
+// "… o rolo pegador do ADF" procuram o R&R "Document feeder rollers (MFP)", como "os rolos do ADF" já faziam.
+// Devolve o grupo kit_rolos_adf da marca, ou null.
+export function adfRollerGroup(text, brand) {
+  const g = (PART_GROUPS[brand] || []).find(x => x.id === 'kit_rolos_adf');
+  if (!g || placeOf(text) !== 'adf') return null;
+  const t = normalizeText(text);
+  return /\b(rolos?|roletes?|rollers?)\b/.test(t) ? g : null;
+}
+
+// "rolo"/"rolos"/"rolete" + bandeja ou gaveta, SEM outra peça na pergunta = kit de rolos daquele lugar (PR "troca na
+// limpeza", acréscimo A): "como trocar o rolo da bandeja 3" / "… da gaveta 3". "rolo de transferência", "rolo pegador" etc.
+// ficam na peça deles (outra peça achada → null). Só no caminho de procedimento. Devolve o grupo kit_rolos, ou null.
+const TRAY_ONLY_IDS = /^(tray_\d|bandeja_manual|rolete|kit_rolos)$/;
+export function trayRollerGroup(text, brand) {
+  const g = (PART_GROUPS[brand] || []).find(x => x.id === 'kit_rolos');
+  const place = placeOf(text);
+  if (!g || (place !== 'tray1' && place !== 'tray2')) return null;
+  if (!/\b(rolos?|roletes?|rollers?)\b/.test(normalizeText(text))) return null;
+  return partGroupsIn(text, brand, { also: false }).every(x => TRAY_ONLY_IDS.test(x.id)) ? g : null;
+}
+
 // A pergunta pede o número da peça (e não o procedimento)?
 export function asksPartNumber(text) {
   const t = normalizeText(text);

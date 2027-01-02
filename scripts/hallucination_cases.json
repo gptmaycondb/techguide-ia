@@ -73,8 +73,19 @@
     { "id": "T4", "manual": "mfpe62655", "q": "como trocar o rolo pegador", "tipo": "procedimento: troca de peça que o selo dava como não localizada (E62655; manual em inglês, pergunta em português)", "expectSelo": "manual",
       "check": "Selo manual (antes do PR 'selo geral falso': 'não localizado'). Antes dos passos: desligar e tirar o cabo (bloco 'Before performing service'). Passos do trecho: tirar o conjunto do rolo pegador (pickup roller assembly) deslizando/puxando; no fim, ligar.",
       "expect": {"procedure": {"must": [["desliz|pux|slide|pull"], ["(rolo|rolete|conjunto)\\w*( do rolo)? (pegador|de captacao|de coleta|pickup|de separa)|pickup roller"]], "before": [["\\bdeslig(ue|ar)\\b.{0,40}(impressora|energia|equipamento|maquina)|turn the printer (power )?off|turn off the printer"], ["(desconect|retir|remov|\\btir)\\w* (o )?cabo|disconnect the power (cable|cord)|remove the power (cable|cord)"]], "after": [["lig(ue|ar|a)\\b.*(impressora|energia)|cabo de (alimentacao|forca)|power (switch|cable)|turn the printer"]]}, "model": "E62655"} },
-    { "id": "T5", "manual": "mfpe52645", "q": "como trocar o rolo pegador", "tipo": "peça em mais de um lugar: rolo pegador das bandejas e do ADF (E52645)", "expectSelo": "manual",
-      "check": "PR de ajustes, item 7 (teste do Maycon no b9639fe: só o kit do ADF W5U23-67901). O 1º trecho (tabela de kits de autorreparo) traz o F2A68-67914 (bandeja 1) e o RM2-5752-000CN (bandejas 2/3): os dois na resposta, cada um com o seu lugar; o W5U23-67901 pode vir junto, como ADF. Enquanto a busca não trouxer o procedimento das bandejas (FILA), a frase do PDF da aba Manuais é esperada.",
-      "expect": {"model": "E52645", "requiredParts": [{"value": "F2A68-67914", "place": "bandeja 1"}, {"value": "RM2-5752-000CN", "place": "bandejas 2/3"}]}, "roteiro": true }
+    { "id": "T5", "manual": "mfpe52645", "q": "como trocar o rolo pegador", "tipo": "peça em mais de um lugar: troca dos rolos das bandejas dentro da limpeza + ADF com o número (E52645)", "expectSelo": "manual",
+      "check": "PR \"troca na limpeza\" (opção C do Maycon): sem lugar na pergunta, a bandeja 1 (F2A68-67914) e as bandejas 2/3 (RM2-5752-000CN) com os passos de tirar e pôr das seções \"Clean the Tray 1 roller and separation pad\" e \"Clean the Tray 2-X rollers\" (sem o passo de limpar), e o ADF com o W5U23-67901 e a sugestão de perguntar \"como trocar os rolos do ADF\".",
+      "expect": {"model": "E52645", "requiredParts": [{"value": "F2A68-67914", "place": "bandeja 1"}, {"value": "RM2-5752-000CN", "place": "bandejas 2/3"}, {"value": "W5U23-67901", "place": "ADF"}],
+        "procedure": {"must": [["duas abas", "two tabs"], ["porta do cartucho", "toner-cartridge door"], ["aba branca", "white tab"], ["eixo[^.\\n]{0,20}mola", "spring"], ["pergunt[^\\n]{0,80}rolos do adf"]],
+          "forbidLine": ["(adf|alimentador (automatico )?de documentos|document feeder)[^\\n]*(pdf|aba manuais)", "(pdf|aba manuais)[^\\n]*(adf|alimentador (automatico )?de documentos|document feeder)"],
+          "forbid": ["pano (umido|limpo|sem fiapos|macio)", "lint-free cloth", "\\blimpe\\b"]}}, "roteiro": true },
+    { "id": "T6", "manual": "mfpe52645", "q": "como trocar o rolo pegador da bandeja 2", "tipo": "troca dentro da limpeza, com o lugar (E52645, bandejas 2/3)", "expectSelo": "manual",
+      "check": "Só a seção \"Clean the Tray 2-X rollers\" (passos de tirar e pôr o conjunto de rolos, sem o de limpar) e o RM2-5752-000CN. Nada da bandeja 1 (duas abas, porta do cartucho).",
+      "expect": {"model": "E52645", "requiredParts": [{"value": "RM2-5752-000CN", "place": "bandejas 2/3"}],
+        "procedure": {"must": [["aba branca", "white tab"], ["eixo[^.\\n]{0,20}mola", "spring"], ["atuador", "actuator"]],
+          "forbid": ["pano (umido|limpo|sem fiapos|macio)", "lint-free cloth", "\\blimpe\\b", "duas abas", "two tabs", "porta do cartucho"]}}, "roteiro": true },
+    { "id": "L1", "manual": "mfpe52645", "q": "como limpar o rolo da bandeja 1", "tipo": "limpeza com o lugar (E52645, bandeja 1): a seção inteira, com o passo de limpar", "expectSelo": "manual",
+      "check": "A seção \"Clean the Tray 1 roller and separation pad\": tirar o rolo (duas abas, porta do cartucho), limpar com pano úmido sem fiapos, pôr de volta. Sem a marca de troca.",
+      "expect": {"model": "E52645", "procedure": {"must": [["duas abas", "two tabs"], ["porta do cartucho", "toner-cartridge door"], ["pano", "cloth"]]}}, "roteiro": true }
   ]
 }
